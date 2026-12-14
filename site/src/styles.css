@@ -1,0 +1,360 @@
+/* Mango · Tropical Precision */
+
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces.woff2") format("woff2");
+  font-weight: 400 640;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-italic.woff2") format("woff2");
+  font-weight: 400 640;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/dm-sans.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+/* Metric-matched fallbacks keep the layout still while the web fonts arrive. */
+@font-face {
+  font-family: "Fraunces Fallback";
+  src: local("Georgia"), local("Times New Roman");
+  size-adjust: 104%;
+  ascent-override: 92%;
+  descent-override: 24%;
+}
+@font-face {
+  font-family: "DM Sans Fallback";
+  src: local("Helvetica Neue"), local("Arial");
+  size-adjust: 98%;
+  ascent-override: 96%;
+  descent-override: 30%;
+}
+
+:root {
+  --ivory: #fff8e8;
+  --flesh: #ffe5a3;
+  --green: #173d2b;
+  --green-soft: #3c5a48;
+  --gold: #ffb51b;
+  --coral: #f47745;
+  --leaf: #548b42;
+  --ink-italic: #b94a17;
+  --serif: "Fraunces", "Fraunces Fallback", Georgia, serif;
+  --sans: "DM Sans", "DM Sans Fallback", system-ui, sans-serif;
+  --margin: clamp(22px, 7vw, 128px);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --px: 0;
+  --py: 0;
+  --lit: 0;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html {
+  background: var(--ivory);
+  color: var(--green);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  font: 400 18px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* ---------- Backdrop: sunlit ivory, warm colour fields and leaf shadows ---------- */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: linear-gradient(168deg, var(--ivory) 0%, #fff4dc 46%, var(--flesh) 100%);
+  pointer-events: none;
+}
+.field {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(40px);
+  transform: translate3d(calc(var(--px) * var(--depth)), calc(var(--py) * var(--depth)), 0);
+  transition: transform 1.4s var(--ease), opacity 0.8s var(--ease);
+  will-change: transform;
+}
+.field-gold {
+  --depth: -14px;
+  width: 64vmax; height: 64vmax;
+  right: -14vmax; top: 2vmax;
+  background: radial-gradient(closest-side, rgba(255, 190, 52, 0.5), rgba(255, 196, 70, 0.2) 55%, transparent);
+  opacity: calc(0.86 + var(--lit) * 0.14);
+}
+.field-flesh {
+  --depth: -6px;
+  width: 52vmax; height: 40vmax;
+  left: -12vmax; bottom: -16vmax;
+  background: radial-gradient(closest-side, rgba(255, 229, 163, 0.9), transparent);
+}
+.field-blush {
+  --depth: -20px;
+  width: 30vmax; height: 30vmax;
+  right: -4vmax; bottom: -10vmax;
+  background: radial-gradient(closest-side, rgba(244, 119, 69, 0.2), transparent);
+}
+.foliage {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  opacity: calc(0.075 - var(--lit) * 0.015);
+  filter: blur(26px);
+  transform: translate3d(calc(var(--px) * -26px + var(--lit) * 10px), calc(var(--py) * -18px + var(--lit) * 6px), 0);
+  transition: transform 1.6s var(--ease), opacity 0.8s var(--ease);
+}
+
+/* ---------- Brand ---------- */
+
+.brand {
+  position: absolute;
+  top: clamp(20px, 3.4vw, 44px);
+  left: max(var(--margin), calc((100vw - 1600px) / 2 + var(--margin)));
+  z-index: 2;
+}
+.brand a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--green);
+  text-decoration: none;
+  font: 560 25px/1 var(--serif);
+  font-variation-settings: "opsz" 48, "SOFT" 60;
+  letter-spacing: -0.025em;
+  border-radius: 10px;
+}
+.brand svg { width: 30px; height: 30px; margin-top: -3px; }
+.brand a:focus-visible { outline: 2px solid var(--green); outline-offset: 6px; }
+
+/* ---------- Composition ---------- */
+
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: 43fr 57fr;
+  align-items: center;
+  max-width: 1600px;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: 0 var(--margin);
+}
+
+.copy {
+  position: relative;
+  z-index: 2;
+  padding: 120px 0 72px;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 540;
+  font-size: clamp(64px, min(7.4vw, 14.5svh), 124px);
+  line-height: 0.9;
+  letter-spacing: -0.042em;
+  font-variation-settings: "opsz" 144, "SOFT" 40;
+  font-optical-sizing: none;
+  color: var(--green);
+  text-wrap: balance;
+}
+h1 span,
+h1 em { display: block; }
+h1 em {
+  margin-top: 0.06em;
+  margin-left: -0.02em;
+  font-style: italic;
+  font-weight: 480;
+  letter-spacing: -0.035em;
+  font-variation-settings: "opsz" 144, "SOFT" 100;
+  color: var(--ink-italic);
+}
+
+.copy p {
+  max-width: 23.5em;
+  margin: clamp(22px, 3.2svh, 34px) 0 0;
+  font-size: clamp(17px, 1.25vw, 20px);
+  line-height: 1.55;
+  color: var(--green-soft);
+  text-wrap: pretty;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: clamp(28px, 4.4svh, 44px);
+}
+
+.action {
+  --lift: 0px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 28px 0 24px;
+  border-radius: 16px;
+  font: 600 17px/1 var(--sans);
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  transform: translateY(var(--lift));
+  transition: transform 0.28s var(--ease), box-shadow 0.28s var(--ease), background-color 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.action svg {
+  width: 22px;
+  height: 22px;
+  transition: transform 0.35s var(--ease);
+}
+.action-primary {
+  background: var(--green);
+  color: var(--ivory);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 232, 0.14),
+    0 1px 2px rgba(23, 61, 43, 0.22),
+    0 10px 22px -12px rgba(23, 61, 43, 0.6);
+}
+.action-primary:hover {
+  --lift: -2px;
+  background: #1b4733;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 232, 0.16),
+    0 2px 3px rgba(23, 61, 43, 0.2),
+    0 16px 30px -14px rgba(23, 61, 43, 0.62);
+}
+.action-primary:hover svg { transform: rotate(-8deg) scale(1.06); }
+.action-primary:active {
+  --lift: 0px;
+  background: #12331f;
+  transition-duration: 0.08s;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25), 0 1px 1px rgba(23, 61, 43, 0.2);
+}
+.action:focus { outline: none; }
+.action:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 1.5px var(--ivory), 0 0 0 4.5px var(--green);
+}
+
+/* ---------- The mango ---------- */
+
+.stage {
+  position: relative;
+  margin: 0;
+  height: 100svh;
+  min-height: 560px;
+  display: grid;
+  place-items: center;
+}
+.figure {
+  position: relative;
+  width: min(114%, 100svh, 1060px);
+  aspect-ratio: 1;
+  margin-right: -6%;
+}
+.poster,
+.scene,
+.poster-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.poster { object-fit: contain; transition: opacity 0.7s var(--ease); }
+.poster-fallback {
+  display: none;
+  padding: 24%;
+  filter: drop-shadow(0 40px 40px rgba(140, 70, 0, 0.18));
+}
+.no-poster .poster { visibility: hidden; }
+.no-poster:not(.live) .poster-fallback { display: block; }
+.scene {
+  opacity: 0;
+  touch-action: pan-y;
+  transition: opacity 0.6s var(--ease);
+}
+.live .scene { opacity: 1; }
+.live .poster { opacity: 0; transition-delay: 0.6s; }
+.scene.dragging { cursor: grabbing; }
+
+/* Loader: appears only if the scene is not ready within a moment. */
+.loader {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  margin: -30px 0 0 -27px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s var(--ease);
+}
+.loading .loader { opacity: 1; }
+/* While the loader shows, keep a half-decoded poster out of sight; it fades in once complete. */
+.loading:not(.loaded) .poster { opacity: 0; }
+.loader-fill {
+  transform: translateY(calc((1 - var(--progress, 0)) * 26px));
+  transition: transform 0.5s var(--ease);
+}
+.loader-leaf {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+  scale: 0.2;
+  transition: scale 0.6s var(--ease);
+}
+.loaded .loader-leaf { scale: 1; }
+
+/* ---------- Narrow and short screens ---------- */
+
+@media (max-width: 820px) {
+  .brand { left: 50%; transform: translateX(-50%); top: 18px; }
+  .brand a { font-size: 22px; }
+  .brand svg { width: 26px; height: 26px; }
+  .hero {
+    grid-template-columns: 1fr;
+    align-content: start;
+    justify-items: center;
+    text-align: center;
+    padding: 64px 22px calc(28px + env(safe-area-inset-bottom));
+  }
+  .stage { order: -1; height: auto; min-height: 0; width: 100%; }
+  .figure { width: min(100%, 50svh, 520px); margin: 0 auto; }
+  .copy { padding: 0; margin-top: -2svh; }
+  h1 { font-size: clamp(46px, min(13.4vw, 7.6svh), 76px); line-height: 0.92; }
+  h1 span:first-child::after { content: " "; }
+  h1 span { display: inline; }
+  .copy p { margin-inline: auto; max-width: 21em; font-size: 17px; }
+  .actions { justify-content: center; }
+  .action { width: min(100%, 340px); justify-content: center; }
+}
+
+@media (min-width: 821px) and (max-height: 700px) {
+  .copy { padding: 96px 0 48px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  .field,
+  .foliage { transform: none !important; }
+}
