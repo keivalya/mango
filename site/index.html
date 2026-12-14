@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mango · Describe a robot. Build it.</title>
+<meta name="description" content="Mango turns a plain-language idea into a checked 3D robot design and the files to build it. Open source, runs on your computer.">
+<meta name="theme-color" content="#fff7e8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3.6 -3.5 25.4 25.4'%3E%3Cdefs%3E%3ClinearGradient id='s' gradientUnits='userSpaceOnUse' x1='-1' y1='1' x2='19' y2='21'%3E%3Cstop offset='0' stop-color='%23ffce45'/%3E%3Cstop offset='1' stop-color='%23ff941c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg transform='rotate(22 9 11)'%3E%3Cpath fill='url(%23s)' d='M10.703 0H11.514A6.486 7.928 0 0 1 18 7.928V9.712A10.054 12.288 0 0 1 7.946 22H7.297A7.297 8.919 0 0 1 0 13.081V13.081A10.703 13.081 0 0 1 10.703 0Z'/%3E%3Cpath fill='%2347704a' transform='translate(2 -3) rotate(24 4.5 2.5)' d='M0 5A9 5 0 0 1 9 0A9 5 0 0 1 0 5Z'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,400..700,100&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root {
+  --cream: #fff7e8;
+  --cream-2: #ffefd2;
+  --ink: #2a1c0f;
+  --ink-soft: #6b5541;
+  --mango: #ffb21e;
+  --mango-deep: #ff8a1c;
+  --blush: #f2543d;
+  --leaf: #3f6b45;
+  --line: rgba(42, 28, 15, 0.1);
+  --serif: "Fraunces", Georgia, serif;
+  --sans: "Inter", system-ui, -apple-system, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font: 17px/1.6 var(--sans);
+  color: var(--ink);
+  background: var(--cream);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+a { color: inherit; }
+::selection { background: var(--mango); color: var(--ink); }
+
+/* Soft fruit glow behind everything. It drifts a little with the mouse. */
+.glow {
+  position: fixed; inset: -20vmax; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38vmax 38vmax at 72% 30%, rgba(255, 178, 30, 0.34), transparent 70%),
+    radial-gradient(30vmax 30vmax at 88% 72%, rgba(242, 84, 61, 0.16), transparent 70%),
+    radial-gradient(34vmax 34vmax at 10% 90%, rgba(63, 107, 69, 0.10), transparent 70%);
+  transform: translate3d(var(--gx, 0px), var(--gy, 0px), 0);
+  transition: transform 1.2s var(--ease);
+}
+
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 22px clamp(20px, 5vw, 64px);
+  transition: background 0.4s, padding 0.4s var(--ease), box-shadow 0.4s;
+}
+nav.solid { padding-top: 14px; padding-bottom: 14px; background: rgba(255, 247, 232, 0.78); backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 1px 0 var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 22px/1 var(--serif); letter-spacing: -0.02em; text-decoration: none; }
+.brand svg { width: 28px; height: 28px; transition: transform 0.6s var(--ease); }
+.brand:hover svg { transform: rotate(-18deg) scale(1.1); }
+nav .links { display: flex; gap: 28px; font-size: 15px; font-weight: 500; }
+nav .links a { text-decoration: none; color: var(--ink-soft); transition: color 0.2s; }
+nav .links a:hover { color: var(--ink); }
+
+section { position: relative; padding: 0 clamp(20px, 5vw, 64px); }
+
+/* 1 · Hero */
+.hero {
+  min-height: 100svh;
+  display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: center; gap: 24px;
+  max-width: 1320px; margin: 0 auto;
+}
+.hero h1 {
+  font: 600 clamp(46px, 6.4vw, 94px)/0.98 var(--serif);
+  font-variation-settings: "SOFT" 100, "opsz" 144;
+  letter-spacing: -0.035em;
+}
+.hero h1 em { font-style: italic; color: var(--mango-deep); }
+.hero p.lede { margin-top: 26px; max-width: 30em; font-size: 19px; color: var(--ink-soft); }
+.prompt {
+  margin-top: 34px; max-width: 580px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 10px 10px 22px;
+  background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 138, 28, 0.35); border-radius: 999px;
+  box-shadow: 0 18px 40px -22px rgba(255, 138, 28, 0.55);
+  transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease);
+}
+.prompt:hover { transform: translateY(-2px); box-shadow: 0 24px 50px -22px rgba(255, 138, 28, 0.7); }
+.prompt .typed { flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prompt .typed::after { content: ""; display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -0.18em; background: var(--mango-deep); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; flex: none;
+  padding: 12px 22px; border-radius: 999px; border: 0; cursor: pointer;
+  font: 600 15px/1 var(--sans); text-decoration: none; color: var(--ink);
+  background: linear-gradient(135deg, #ffce45, var(--mango-deep));
+  transition: transform 0.3s var(--ease), filter 0.3s;
+}
+.btn:hover { transform: scale(1.04); filter: saturate(1.15); }
+.btn.ghost { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
+.btn.ghost:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.hero .secondary { margin-top: 22px; display: flex; gap: 12px; align-items: center; font-size: 14px; color: var(--ink-soft); }
+
+.stage { position: relative; height: min(86svh, 760px); }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+.stage canvas.hot { cursor: pointer; }
+.stage .fallback { position: absolute; inset: 0; display: none; place-items: center; }
+.stage .fallback svg { width: 46%; filter: drop-shadow(0 40px 40px rgba(255, 138, 28, 0.35)); }
+.stage.nogl .fallback { display: grid; }
+.hint {
+  position: absolute; left: 50%; bottom: 1%; transform: translateX(-50%);
+  font-size: 13px; color: var(--ink-soft); letter-spacing: 0.01em;
+  opacity: 0.8; transition: opacity 0.6s;
+}
+
+/* 2 · How it works */
+.how { max-width: 1240px; margin: 0 auto; padding-top: 120px; padding-bottom: 140px; }
+.kicker { font: 600 13px/1 var(--sans); color: var(--mango-deep); letter-spacing: 0.02em; }
+h2 {
+  margin-top: 14px;
+  font: 600 clamp(34px, 4.4vw, 58px)/1.04 var(--serif);
+  font-variation-settings: "SOFT" 100, "opsz" 144;
+  letter-spacing: -0.03em;
+}
+.slices { margin-top: 64px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; perspective: 1100px; }
+.slice {
+  --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%;
+  position: relative; padding: 30px 30px 34px; border-radius: 28px;
+  background: rgba(255, 255, 255, 0.66); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 30px 60px -40px rgba(120, 60, 0, 0.45);
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: transform 0.5s var(--ease), box-shadow 0.5s var(--ease);
+  overflow: hidden;
+}
+.slice::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(320px circle at var(--mx) var(--my), rgba(255, 206, 69, 0.42), transparent 60%);
+  transition: opacity 0.4s;
+}
+.slice:hover { box-shadow: 0 40px 70px -36px rgba(255, 120, 0, 0.55); }
+.slice:hover::before { opacity: 1; }
+.slice .num { font: 600 14px/1 var(--serif); color: var(--ink-soft); }
+.slice h3 { margin-top: 10px; font: 600 28px/1.1 var(--serif); letter-spacing: -0.02em; font-variation-settings: "SOFT" 100; }
+.slice p { margin-top: 12px; font-size: 16px; color: var(--ink-soft); }
+.art { height: 170px; margin: 4px -8px 18px; display: grid; place-items: center; transform: translateZ(40px); }
+.art svg { width: 100%; height: 100%; overflow: visible; }
+
+/* Describe: a typed line */
+.art .line { font: 500 15px var(--sans); fill: var(--ink); }
+.art .bubble { fill: #fff; stroke: rgba(255, 138, 28, 0.45); }
+.art .placeholder { fill: var(--ink-soft); opacity: 0.5; transition: opacity 0.2s; }
+.slice:hover .placeholder, .slice.play .placeholder { opacity: 0; }
+.art .caret { fill: var(--mango-deep); animation: blink 1s steps(1) infinite; }
+.typing { clip-path: inset(0 100% 0 0); transition: clip-path 1.4s steps(28); }
+.slice:hover .typing, .slice.play .typing { clip-path: inset(0 0 0 0); }
+
+/* Check: the square is drawn, then the deviation appears */
+.path-req { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 5; opacity: 0.35; }
+.path-sim { fill: none; stroke: var(--mango-deep); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 400; stroke-dashoffset: 400; transition: stroke-dashoffset 1.8s var(--ease); }
+.slice:hover .path-sim, .slice.play .path-sim { stroke-dashoffset: 0; }
+.tag { opacity: 0; transform: translateY(6px); transition: opacity 0.4s 1.2s, transform 0.4s 1.2s var(--ease); }
+.slice:hover .tag, .slice.play .tag { opacity: 1; transform: none; }
+.tag rect { fill: var(--ink); }
+.tag text { font: 600 12px var(--sans); fill: #fff; }
+.pass { fill: var(--leaf); }
+
+/* Build: the files fan out */
+.file { transition: transform 0.7s var(--ease); transform-box: fill-box; transform-origin: 50% 100%; }
+.file rect { fill: #fff; stroke: rgba(42, 28, 15, 0.14); }
+.file text { font: 600 12px var(--sans); fill: var(--ink); }
+.file .chip { stroke: none; }
+.slice:hover .f1, .slice.play .f1 { transform: translate(-58px, 6px) rotate(-14deg); }
+.slice:hover .f2, .slice.play .f2 { transform: translate(0, -10px); }
+.slice:hover .f3, .slice.play .f3 { transform: translate(58px, 6px) rotate(14deg); }
+
+/* 3 · Get started */
+.start { max-width: 1240px; margin: 0 auto; padding-bottom: 72px; }
+.panel {
+  position: relative; overflow: hidden; border-radius: 40px; padding: clamp(36px, 6vw, 80px);
+  background: linear-gradient(150deg, #ffd25a 0%, #ffab2b 46%, #ff8a1c 100%);
+  box-shadow: 0 50px 90px -50px rgba(255, 110, 0, 0.8);
+}
+.panel::after {
+  content: ""; position: absolute; width: 520px; height: 520px; right: -140px; top: -180px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.45), transparent 65%); pointer-events: none;
+  transform: translate3d(var(--px, 0px), var(--py, 0px), 0); transition: transform 0.8s var(--ease);
+}
+.panel h2 { margin-top: 0; }
+.panel .sub { margin-top: 14px; max-width: 34em; color: rgba(42, 28, 15, 0.78); }
+.steps { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 760px; position: relative; z-index: 1; }
+.cmd {
+  display: flex; align-items: center; gap: 14px;
+  padding: 14px 14px 14px 20px; border-radius: 18px;
+  background: rgba(42, 28, 15, 0.88); color: #fff6e6;
+  transition: transform 0.35s var(--ease), background 0.35s;
+}
+.cmd:hover { transform: translateX(6px); background: var(--ink); }
+.cmd .n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 13px/1 var(--sans); color: var(--ink); background: #ffce45; }
+.cmd code { flex: 1; min-width: 0; font: 500 14.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+.cmd button {
+  flex: none; padding: 8px 14px; border-radius: 10px; border: 0; cursor: pointer;
+  font: 600 13px/1 var(--sans); color: #fff6e6; background: rgba(255, 255, 255, 0.12);
+  transition: background 0.2s;
+}
+.cmd button:hover { background: rgba(255, 255, 255, 0.24); }
+.panel .after { margin-top: 26px; font-size: 15px; color: rgba(42, 28, 15, 0.78); position: relative; z-index: 1; }
+.panel .after a { font-weight: 600; }
+
+footer {
+  max-width: 1240px; margin: 0 auto; padding: 28px clamp(20px, 5vw, 64px) 48px;
+  display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+  font-size: 14px; color: var(--ink-soft);
+}
+footer a { text-decoration: none; }
+footer a:hover { color: var(--ink); }
+footer .links { display: flex; gap: 22px; }
+
+/* Reveal on scroll */
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.9s var(--ease), transform 0.9s var(--ease); }
+.reveal.in { opacity: 1; transform: none; }
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; padding-top: 96px; }
+  .stage { height: 60svh; order: -1; margin-bottom: -24px; }
+  .hint { display: none; }
+  .slices { grid-template-columns: 1fr; }
+  nav .links a:not(.gh) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  .reveal { opacity: 1; transform: none; }
+  .typing { clip-path: none; }
+  .path-sim { stroke-dashoffset: 0; }
+  .tag { opacity: 1; transform: none; }
+}
+</style>
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+
+<nav>
+  <a class="brand" href="#top" aria-label="Mango home">
+    <svg viewBox="-3.6 -3.5 25.4 25.4" aria-hidden="true"><defs><linearGradient id="logo-skin" gradientUnits="userSpaceOnUse" x1="-1" y1="1" x2="19" y2="21"><stop offset="0" stop-color="#ffce45"/><stop offset="1" stop-color="#ff941c"/></linearGradient></defs><g transform="rotate(22 9 11)"><path fill="url(#logo-skin)" d="M10.703 0H11.514A6.486 7.928 0 0 1 18 7.928V9.712A10.054 12.288 0 0 1 7.946 22H7.297A7.297 8.919 0 0 1 0 13.081V13.081A10.703 13.081 0 0 1 10.703 0Z"/><path fill="#47704a" transform="translate(2 -3) rotate(24 4.5 2.5)" d="M0 5A9 5 0 0 1 9 0A9 5 0 0 1 0 5Z"/></g></svg>
+    Mango
+  </a>
+  <div class="links">
+    <a href="#how">How it works</a>
+    <a href="#start">Get started</a>
+    <a class="gh" href="https://github.com/keivalya/mango">GitHub</a>
+  </div>
+</nav>
+
+<main id="top">
+  <!-- 1 · Describe a robot -->
+  <section class="hero">
+    <div>
+      <h1>Describe a robot.<br><em>Build it.</em></h1>
+      <p class="lede">Mango turns a plain-language idea into a 3D robot design, checks that the parts fit and that it moves the way you asked, and hands you the files to build it.</p>
+      <div class="prompt">
+        <span class="typed" id="typed" aria-live="off">A two-wheel robot that draws a 50 mm square.</span>
+        <a class="btn" href="#start">Get Mango</a>
+      </div>
+      <div class="secondary">
+        <a class="btn ghost" href="https://github.com/keivalya/mango">View on GitHub</a>
+        <span>Free and open source · macOS and Linux</span>
+      </div>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="mango" aria-label="A glossy 3D mango. Move the mouse to turn it; hover or click to make it wobble."></canvas>
+      <div class="fallback" aria-hidden="true">
+        <svg viewBox="-3.6 -3.5 25.4 25.4"><g transform="rotate(22 9 11)"><path fill="url(#logo-skin)" d="M10.703 0H11.514A6.486 7.928 0 0 1 18 7.928V9.712A10.054 12.288 0 0 1 7.946 22H7.297A7.297 8.919 0 0 1 0 13.081V13.081A10.703 13.081 0 0 1 10.703 0Z"/><path fill="#47704a" transform="translate(2 -3) rotate(24 4.5 2.5)" d="M0 5A9 5 0 0 1 9 0A9 5 0 0 1 0 5Z"/></g></svg>
+      </div>
+      <span class="hint" id="hint">Give it a poke</span>
+    </div>
+  </section>
+
+  <!-- 2 · How it works -->
+  <section class="how" id="how">
+    <div class="reveal">
+      <div class="kicker">How it works</div>
+      <h2>Sweet on the outside.<br>Rigorous all the way through.</h2>
+    </div>
+    <div class="slices">
+      <article class="slice reveal">
+        <div class="art" aria-hidden="true">
+          <svg viewBox="0 0 300 150">
+            <rect class="bubble" x="14" y="44" width="272" height="56" rx="28"/>
+            <text class="line placeholder" x="38" y="77">Describe your robot…</text>
+            <g class="typing"><text class="line" x="38" y="77">Make the base 80 mm wide.</text><rect class="caret" x="238" y="62" width="2.5" height="20" rx="1"/></g>
+          </svg>
+        </div>
+        <div class="num">01</div>
+        <h3>Describe</h3>
+        <p>Say what you want in plain words, then ask for changes the same way. Mango works with the coding assistant you already use.</p>
+      </article>
+      <article class="slice reveal">
+        <div class="art" aria-hidden="true">
+          <svg viewBox="0 0 300 150">
+            <rect class="path-req" x="100" y="20" width="100" height="100"/>
+            <path class="path-sim" d="M100 120 L100.6 20.4 L200 20 L199.5 120.2 Z"/>
+            <g class="tag">
+              <rect x="190" y="104" width="104" height="28" rx="14"/>
+              <circle class="pass" cx="206" cy="118" r="5"/>
+              <text x="217" y="122">0.08 mm off</text>
+            </g>
+          </svg>
+        </div>
+        <div class="num">02</div>
+        <h3>Check</h3>
+        <p>Every version is built and measured: parts that collide, sizes that drift, a path that strays. What still needs a person stays in view.</p>
+      </article>
+      <article class="slice reveal">
+        <div class="art" aria-hidden="true">
+          <svg viewBox="0 0 300 150">
+            <g class="file f1"><rect x="112" y="30" width="76" height="96" rx="10"/><rect class="chip" x="124" y="98" width="52" height="16" rx="8" fill="#ffce45"/><text x="131" y="110">.STEP</text></g>
+            <g class="file f3"><rect x="112" y="30" width="76" height="96" rx="10"/><rect class="chip" x="124" y="98" width="52" height="16" rx="8" fill="#b9d8b2"/><text x="135" y="110">.CSV</text></g>
+            <g class="file f2"><rect x="112" y="30" width="76" height="96" rx="10"/><rect class="chip" x="124" y="98" width="52" height="16" rx="8" fill="#ff9e6b"/><text x="136" y="110">.STL</text><path d="M134 52 l16 -9 l16 9 l-16 9 z M134 52 v18 l16 9 v-18 M166 52 v18 l-16 9" fill="none" stroke="#2a1c0f" stroke-width="1.5" stroke-linejoin="round"/></g>
+          </svg>
+        </div>
+        <div class="num">03</div>
+        <h3>Build</h3>
+        <p>Approve a version and take a ZIP: the 3D model, printable parts, a parts list and every check behind it.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- 3 · Get started -->
+  <section class="start" id="start">
+    <div class="panel reveal" id="panel">
+      <h2>Ripe in three commands.</h2>
+      <p class="sub">Mango runs on your own computer. Your request goes to the assistant you choose; building and checking happen locally.</p>
+      <div class="steps">
+        <div class="cmd"><span class="n">1</span><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code><button type="button" data-copy>Copy</button></div>
+        <div class="cmd"><span class="n">2</span><code>uv tool install --python 3.12 git+https://github.com/keivalya/mango</code><button type="button" data-copy>Copy</button></div>
+        <div class="cmd"><span class="n">3</span><code>mango studio</code><button type="button" data-copy>Copy</button></div>
+      </div>
+      <p class="after">Then choose <strong>Try Doodle</strong>, a small robot that draws a square. No account needed. <a href="https://github.com/keivalya/mango/blob/main/docs/GUIDE.md">Read the guide</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Mango is checked in software. Test real parts before you rely on them.</span>
+  <span class="links">
+    <a href="https://github.com/keivalya/mango">GitHub</a>
+    <a href="https://github.com/keivalya/mango/blob/main/docs/GUIDE.md">Guide</a>
+    <a href="https://github.com/keivalya/mango/blob/main/LICENSE">Apache-2.0</a>
+  </span>
+</footer>
+
+<script>
+// Page interactions that need no 3D: typed prompts, card tilt, glow drift, copy buttons, reveals.
+(() => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const prompts = [
+    "A two-wheel robot that draws a 50 mm square.",
+    "A desk robot that waves a flag when I press a button.",
+    "A line-following rover under 100 mm wide.",
+    "Make the base 80 mm wide. Keep the pen centered.",
+  ];
+  const typed = document.getElementById("typed");
+  if (!still) {
+    let i = 0, n = 0, dir = 1;
+    const tick = () => {
+      const text = prompts[i];
+      n += dir;
+      typed.textContent = text.slice(0, n);
+      let wait = dir > 0 ? 38 + Math.random() * 40 : 16;
+      if (dir > 0 && n >= text.length) { dir = -1; wait = 2200; }
+      else if (dir < 0 && n <= 0) { dir = 1; i = (i + 1) % prompts.length; wait = 400; }
+      setTimeout(tick, wait);
+    };
+    typed.textContent = "";
+    setTimeout(tick, 900);
+  }
+
+  addEventListener("pointermove", (e) => {
+    const x = e.clientX / innerWidth - 0.5, y = e.clientY / innerHeight - 0.5;
+    document.documentElement.style.setProperty("--gx", `${-x * 40}px`);
+    document.documentElement.style.setProperty("--gy", `${-y * 40}px`);
+  }, { passive: true });
+
+  for (const card of document.querySelectorAll(".slice")) {
+    card.addEventListener("pointermove", (e) => {
+      const r = card.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      card.style.setProperty("--mx", `${x * 100}%`);
+      card.style.setProperty("--my", `${y * 100}%`);
+      if (!still) {
+        card.style.setProperty("--ry", `${(x - 0.5) * 12}deg`);
+        card.style.setProperty("--rx", `${(0.5 - y) * 10}deg`);
+      }
+    });
+    card.addEventListener("pointerleave", () => {
+      card.style.setProperty("--rx", "0deg");
+      card.style.setProperty("--ry", "0deg");
+    });
+  }
+
+  const nav = document.querySelector("nav");
+  const solid = () => nav.classList.toggle("solid", scrollY > 24);
+  addEventListener("scroll", solid, { passive: true });
+  solid();
+
+  const panel = document.getElementById("panel");
+  panel.addEventListener("pointermove", (e) => {
+    const r = panel.getBoundingClientRect();
+    panel.style.setProperty("--px", `${(e.clientX - r.left - r.width) * 0.25}px`);
+    panel.style.setProperty("--py", `${(e.clientY - r.top) * 0.25}px`);
+  });
+
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      const text = button.previousElementSibling.textContent;
+      try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; }
+      catch { button.textContent = "Select it"; }
+      setTimeout(() => (button.textContent = "Copy"), 1600);
+    });
+  }
+
+  // Cards play their animation once as they scroll in, for touch screens without hover.
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add("in");
+      if (entry.target.classList.contains("slice") && matchMedia("(hover: none)").matches) entry.target.classList.add("play");
+      seen.unobserve(entry.target);
+    }
+  }, { threshold: 0.2 });
+  document.querySelectorAll(".reveal").forEach((el) => seen.observe(el));
+})();
+</script>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+// The 3D mango: a deformed sphere with painted skin, a clear-coat shine and a jelly wobble
+// that ripples out from wherever the pointer touches it.
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const stage = document.getElementById("stage");
+const canvas = document.getElementById("mango");
+const hint = document.getElementById("hint");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+} catch {
+  stage.classList.add("nogl");
+  throw new Error("WebGL unavailable; showing the flat mango instead.");
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.7;
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+camera.position.set(0, 0.15, 7.2);
+
+const key = new THREE.DirectionalLight(0xfff1d6, 2.2);
+key.position.set(3, 4, 5);
+scene.add(key, new THREE.HemisphereLight(0xfff4e0, 0xffb36b, 0.6));
+
+// Body: a sphere bent into a mango. Taller than wide, flatter front to back, a fuller
+// shoulder on one side and a small beak near the bottom.
+const geo = new THREE.SphereGeometry(1, 160, 120);
+const pos = geo.attributes.position;
+const colors = [];
+const yellow = new THREE.Color("#ffb000"), orange = new THREE.Color("#ff6a00");
+const blush = new THREE.Color("#e8402a"), lime = new THREE.Color("#a9c23a");
+const c = new THREE.Color();
+for (let i = 0; i < pos.count; i++) {
+  let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+  const shoulder = 1 + 0.14 * Math.max(0, x) * (1 - y);
+  x *= 0.86 * shoulder * (1 - 0.12 * y);
+  z *= 0.78 * (1 - 0.06 * y);
+  y *= 1.36;
+  // Bend the whole fruit into a gentle kidney and pull a small beak out low on one side.
+  x += 0.16 * y * y - 0.14 * Math.exp(-((y + 1.05) ** 2) * 5) * (x < 0 ? 1.2 : 0.3);
+  pos.setXYZ(i, x, y, z);
+  // Skin: lime near the stem, gold in the middle, deep orange below, a red blush on the sunny side.
+  const t = THREE.MathUtils.clamp(0.45 - y * 0.4, 0, 1);
+  c.copy(yellow).lerp(orange, t * t);
+  c.lerp(lime, THREE.MathUtils.smoothstep(y, 0.9, 1.36) * 0.6);
+  const sun = THREE.MathUtils.smoothstep(x * 0.8 + z * 0.4 + y * 0.2, 0.35, 1.1);
+  c.lerp(blush, sun * 0.7);
+  colors.push(c.r, c.g, c.b);
+}
+geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+geo.computeVertexNormals();
+
+const uniforms = { uTime: { value: 0 }, uHit: { value: new THREE.Vector3(0, 0, 1) }, uWobble: { value: 0 } };
+const skin = new THREE.MeshPhysicalMaterial({
+  vertexColors: true, roughness: 0.38, metalness: 0,
+  clearcoat: 0.55, clearcoatRoughness: 0.3, sheen: 0.15, sheenRoughness: 0.7, sheenColor: new THREE.Color("#ffd27a"),
+});
+skin.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", `#include <common>
+      uniform float uTime; uniform vec3 uHit; uniform float uWobble;`)
+    .replace("#include <begin_vertex>", `#include <begin_vertex>
+      float d = distance(position, uHit);
+      float ripple = sin(uTime * 16.0 - d * 7.0) * exp(-d * 1.6);
+      transformed += normal * ripple * uWobble * 0.09;`);
+};
+const fruit = new THREE.Group();
+const body = new THREE.Mesh(geo, skin);
+fruit.add(body);
+
+// Stem and leaf.
+const stem = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.035, 0.055, 0.22, 16),
+  new THREE.MeshStandardMaterial({ color: "#6b4a2b", roughness: 0.8 }),
+);
+stem.position.set(0.2, 1.38, 0);
+stem.rotation.z = -0.25;
+const leafShape = new THREE.Shape();
+leafShape.moveTo(0, 0);
+leafShape.bezierCurveTo(0.25, 0.22, 0.75, 0.26, 1.1, 0);
+leafShape.bezierCurveTo(0.75, -0.2, 0.25, -0.18, 0, 0);
+const leafGeo = new THREE.ShapeGeometry(leafShape, 24);
+const lp = leafGeo.attributes.position;
+for (let i = 0; i < lp.count; i++) {
+  const x = lp.getX(i), y = lp.getY(i);
+  lp.setZ(i, -0.18 * x * x + 0.35 * y * y);  // curl the leaf
+}
+leafGeo.computeVertexNormals();
+const leaf = new THREE.Mesh(leafGeo, new THREE.MeshPhysicalMaterial({
+  color: "#3f6b45", roughness: 0.45, clearcoat: 0.5, side: THREE.DoubleSide,
+}));
+leaf.position.set(0.24, 1.45, 0.02);
+leaf.rotation.set(0.35, -0.6, 0.5);
+leaf.scale.setScalar(0.62);
+fruit.add(stem, leaf);
+fruit.rotation.z = -0.38;
+scene.add(fruit);
+
+// A soft shadow that breathes with the bob.
+const shadowCanvas = document.createElement("canvas");
+shadowCanvas.width = shadowCanvas.height = 128;
+const g = shadowCanvas.getContext("2d");
+const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+grad.addColorStop(0, "rgba(140,70,0,0.38)");
+grad.addColorStop(1, "rgba(140,70,0,0)");
+g.fillStyle = grad;
+g.fillRect(0, 0, 128, 128);
+const shadow = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.6, 2.6),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false }),
+);
+shadow.rotation.x = -Math.PI / 2;
+shadow.position.y = -1.62;
+shadow.scale.set(1, 0.55, 1);
+scene.add(shadow);
+
+// Pointer: the fruit turns toward the cursor anywhere on the page; touching it sets off a ripple.
+const pointer = new THREE.Vector2(), aim = new THREE.Vector2();
+const ray = new THREE.Raycaster();
+let hovering = false, spin = 0, spinVel = 0, squash = 0, squashVel = 0, poked = false;
+const locate = (e) => {
+  const r = canvas.getBoundingClientRect();
+  pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+};
+addEventListener("pointermove", (e) => {
+  aim.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5);
+  locate(e);
+}, { passive: true });
+const touch = (strength) => {
+  ray.setFromCamera(pointer, camera);
+  const hit = ray.intersectObject(body)[0];
+  if (!hit) return false;
+  uniforms.uHit.value.copy(body.worldToLocal(hit.point.clone()));
+  uniforms.uWobble.value = Math.max(uniforms.uWobble.value, strength);
+  return true;
+};
+canvas.addEventListener("pointerdown", (e) => {
+  locate(e);
+  if (touch(1.4)) {
+    spinVel += 0.35;
+    squashVel -= 0.9;
+    if (!poked) { poked = true; hint.style.opacity = 0; }
+  }
+});
+
+function resize() {
+  const { width, height } = stage.getBoundingClientRect();
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.fov = width / height < 0.8 ? 38 : 30;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+let visible = true;
+new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(stage);
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  if (!visible) return;
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  uniforms.uTime.value = t;
+
+  // Hover: a gentle ripple while the pointer rests on the fruit.
+  ray.setFromCamera(pointer, camera);
+  const over = ray.intersectObject(body).length > 0;
+  if (over !== hovering) { hovering = over; canvas.classList.toggle("hot", over); }
+  if (over) touch(0.45);
+  uniforms.uWobble.value *= Math.exp(-dt * 2.2);
+
+  // Springs for the click spin and squash.
+  spinVel *= Math.exp(-dt * 1.8);
+  spin += spinVel * dt * 20;
+  squashVel += (-squash * 120 - squashVel * 9) * dt;
+  squash += squashVel * dt;
+
+  const idle = still ? 0 : t;
+  const k = 1 - Math.exp(-dt * 3);
+  fruit.rotation.y += ((aim.x * 0.9 + Math.sin(idle * 0.4) * 0.25 + spin) - fruit.rotation.y) * k;
+  fruit.rotation.x += ((aim.y * 0.45) - fruit.rotation.x) * k;
+  const bob = still ? 0 : Math.sin(idle * 1.3) * 0.08;
+  fruit.position.y = bob + 0.1;
+  fruit.scale.set(1 - squash * 0.5, 1 + squash, 1 - squash * 0.5);
+  const s = 1 - bob * 1.5;
+  shadow.scale.set(s, 0.55 * s, 1);
+  shadow.material.opacity = 0.9 - bob * 2;
+
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
