@@ -2,7 +2,7 @@
 import hashlib
 import math
 
-from . import control, control_replay, plant, playback, skill_module, verification
+from . import control, control_replay, plant, playback, replay_diff, skill_module, verification
 
 ROOT = "verification/control/"
 
@@ -21,8 +21,9 @@ def _motion(archive, plan):
             or end / step > playback.MAX_SAMPLES or len(spec["commands"]) > playback.MAX_SAMPLES):
         raise ValueError("Motion replay exceeds sample limits")
     model = simulator.Replay(spec, step)
-    if simulator.trace(model).encode() != trace:
-        raise ValueError("Motion replay differs from trace.csv")
+    generated = simulator.trace(model).encode()
+    if generated != trace:
+        replay_diff.trace("trace.csv", trace, generated, motion=True)
     return {"status": "matched", "samples": saved["samples"], "duration_s": saved["duration_s"]}
 
 
@@ -38,8 +39,7 @@ def _controller(archive):
               "files": archive.json("verification/inputs.json")}
     contract, model = verification.derive(data, slots, source)
     for name, derived in (("controller.json", contract), ("plant.json", model)):
-        if archive.json(ROOT + name) != derived:
-            raise ValueError(f"Rebuilt {name} differs from the approved study")
+        replay_diff.record(ROOT + name, archive.json(ROOT + name), derived)
     config = control.load(contract)
     cases = list(control_replay.scenarios(config))
     if model["status"] == "resolved":
@@ -48,13 +48,16 @@ def _controller(archive):
         raise ValueError("Controller replay exceeds tick limits")
     report, traces = control_replay.replay(contract, model)
     expected = {name for name in archive.hashes if name.startswith(ROOT + "traces/")}
-    if expected != {ROOT + name for name in traces}:
-        raise ValueError("Controller trace inventory differs from replay")
+    generated = {ROOT + name for name in traces}
+    if expected != generated:
+        path = min(expected ^ generated)
+        raise replay_diff.Mismatch("Controller trace inventory differs from replay", path,
+                                   "file present", path in expected, path in generated)
     for name, text in traces.items():
         if hashlib.sha256(text.encode()).hexdigest() != archive.hashes[ROOT + name]:
-            raise ValueError(f"Controller replay differs from {name}")
-    if report != archive.json(ROOT + "controller-report.json"):
-        raise ValueError("Replayed controller report differs from the approved study")
+            replay_diff.trace(ROOT + name, archive.read(ROOT + name), text.encode())
+    path = ROOT + "controller-report.json"
+    replay_diff.record(path, archive.json(path), report)
     return {"status": "matched", "scenarios": len(report["scenarios"]),
             "motor_cases": len(report["closed_loop"]["cases"]), "traces": len(traces)}
 
@@ -62,5 +65,5 @@ def _controller(archive):
 def reproduce(archive):
     motion = _motion(archive, archive.json(verification.PLAN))
     controller = _controller(archive)
-    return {"motion": motion, "controller": controller, "not_rerun": ["cad", "compiled_firmware"],
+    return {"runtime": replay_diff.runtime(), "motion": motion, "controller": controller, "not_rerun": ["cad", "compiled_firmware"],
             "status": "matched" if "matched" in (motion["status"], controller["status"]) else "unavailable"}

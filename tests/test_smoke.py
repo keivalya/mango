@@ -38,7 +38,7 @@ def wheel_members():
 def sdist_members():
     config = PYPROJECT["tool"]["hatch"]
     members = {"PKG-INFO": b"Metadata-Version: 2.4\nName: mango-robotics\n"}
-    for entry in config["build"]["targets"]["sdist"]["include"]:
+    for entry in config["build"]["targets"]["sdist"]["only-include"]:
         if (ROOT / entry).is_file():
             members[entry] = (ROOT / entry).read_bytes()
         else:

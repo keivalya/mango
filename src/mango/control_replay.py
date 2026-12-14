@@ -299,12 +299,12 @@ def save(out, contract, report, traces, plant=None):
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"{out} already has files. Choose a new folder.")
     (out / "traces").mkdir(parents=True, exist_ok=True)
-    (out / "controller.json").write_text(control.dumps(contract), encoding="utf-8")
+    (out / "controller.json").write_text(control.dumps(contract), encoding="utf-8", newline="")
     if plant is not None:
-        (out / "plant.json").write_text(plants.dumps(plant), encoding="utf-8")
+        (out / "plant.json").write_text(plants.dumps(plant), encoding="utf-8", newline="")
     for name, text in traces.items():
-        (out / name).write_text(text, encoding="utf-8")
-    (out / "controller-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        (out / name).write_text(text, encoding="utf-8", newline="")
+    (out / "controller-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="")
 
 
 def summary(contract, report, plant=None):

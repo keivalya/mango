@@ -36,4 +36,4 @@ only-include = ["src/mango", ".agents/skills/mango", "examples/doodle"]
 "examples/doodle" = "mango/doodle"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/mango", ".agents/skills/mango", "examples/doodle", "tests", "tools", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
+only-include = ["src/mango", ".agents/skills/mango", "examples/doodle", "tests", "tools", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]

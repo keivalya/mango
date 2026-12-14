@@ -144,8 +144,10 @@ class ReviewTests(unittest.TestCase):
         members["trace.csv"] = members["trace.csv"].replace(b"0.000000,", b"0.0000000,", 1)
         version = reseal()
         archive.inspect(path, version)
-        with self.assertRaisesRegex(ValueError, "Motion replay differs"):
+        with self.assertRaisesRegex(ValueError, "Motion replay differs") as error:
             archive.inspect(path, version, replay=True)
+        self.assertEqual(error.exception.details["sample"], 0)
+        self.assertEqual(error.exception.details["field"], "time_s")
         del members["trace.csv"]
         with self.assertRaisesRegex(ValueError, "Incomplete motion"):
             archive.inspect(path, reseal())

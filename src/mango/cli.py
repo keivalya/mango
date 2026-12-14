@@ -250,7 +250,17 @@ def main(argv=None):
         if action in ("verify", "replay"):
             from . import archive
 
-            result = archive.inspect(Path(args[0]).expanduser(), args[1], replay=action == "replay")
+            from . import replay_diff
+
+            try:
+                result = archive.inspect(Path(args[0]).expanduser(), args[1], replay=action == "replay")
+            except replay_diff.Mismatch as exc:
+                if interactive:
+                    raise
+                print(json.dumps({"candidate": args[1], "integrity": "verified", "replay": {
+                    "status": "mismatch", "difference": exc.details, "runtime": replay_diff.runtime(),
+                }}, indent=2))
+                return 1
             replay = result.get("replay")
             if interactive:
                 say(f"Verified {result['candidate']} · {result['files']} files · {result['manual_checks']} open checks")

@@ -123,6 +123,18 @@ mango replay v001.zip 001-f93eb71a35e3
 
 Redirect output to a file for JSON. Exit code 0 means verification succeeded or all available studies matched. Replay returns 2 when the verified design has no supported studies. A rejected archive or replay mismatch returns 1. Check each study’s status when you need a specific result.
 
+When replay finds a different value, the terminal shows the file, the first changed field and both values. Motion samples and controller ticks start at zero. CSV line numbers start at one and include the header. A line ending or formatting difference also fails the byte comparison. In JSON, look under `replay.difference` and compare `replay.runtime` across computers. An integrity failure stops the command before simulation.
+
+### Checking portability from a checkout
+
+Run the same ZIPs with their independently saved IDs on each computer. This example tests Doodle. Repeat the `--archive` option in the same command for Doodle Power with profile `power` and an inspection cart without simulation with profile `none`.
+
+```sh
+python tools/smoke.py --archive v001.zip 001-f93eb71a35e3 motion
+```
+
+The tool uses uv to install the wheel outside the checkout and runs the commands in an empty folder. Set `UV_OFFLINE=1` with cached dependencies for a fully offline run. Compare archive hashes, study results and runtime versions in the resulting `smoke-report.json`. The temporary test folder retains copies of your designs.
+
 ## Try Doodle
 
 **No account needed for the demo.** Run `mango demo` or press **Ctrl+D** in the workspace. Doodle is a small drawing robot with two wheels and a marker. The first CAD build may take a minute. The result leads with how closely the marker followed the square and the check that most needs you, with up to three actions. Select **Open 3D**, then drag to orbit, scroll to zoom, or open **Parts** and hide the deck to inspect the motors.
