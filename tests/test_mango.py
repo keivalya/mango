@@ -138,6 +138,24 @@ class ReviewTests(unittest.TestCase):
             write(members)
             return version
 
+        from tools import benchmark
+
+        self.assertEqual(benchmark.evaluate(path, reseal())["status"], "matched")
+        original_report = members["report.json"]
+        report = json.loads(original_report)
+        next(row for row in report["checks"] if row["id"] == "width")["value"] = 120
+        members["report.json"] = json.dumps(report).encode()
+        original_bom = members["BOM.csv"]
+        members["BOM.csv"] = b"".join(line for line in original_bom.splitlines(True)
+                                      if not line.startswith(b"marker,"))
+        version = reseal()
+        self.assertEqual(archive.inspect(path, version, replay=True)["replay"]["status"], "matched")
+        scored = benchmark.evaluate(path, version)
+        self.assertEqual(scored["status"], "blocked")
+        self.assertIn("width missing or outside limits", scored["issues"])
+        self.assertIn("part or BOM entry missing or duplicated: marker", scored["issues"])
+        members["report.json"], members["BOM.csv"] = original_report, original_bom
+
         members["source/model.py"] = b"raise AssertionError('never execute')"
         archive.inspect(path, reseal(), replay=True)
         # Numeric playback still agrees, but the recomputed CSV must match byte for byte.

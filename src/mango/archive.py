@@ -5,6 +5,7 @@ import re
 import stat
 import unicodedata
 import zlib
+from contextlib import contextmanager
 from datetime import datetime
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -96,7 +97,8 @@ class Approved:
         return _json(self.read(name))
 
 
-def inspect(path, candidate, *, replay=False):
+@contextmanager
+def checked(path, candidate, *, replay=False):
     """No project lookup, archive extraction, provider, compiler or archived program."""
     try:
         with ZipFile(path) as bundle:
@@ -122,7 +124,12 @@ def inspect(path, candidate, *, replay=False):
                 from .archive_replay import reproduce
 
                 result["replay"] = reproduce(archive)
-            return result
+            yield archive, result
     except (BadZipFile, zlib.error, EOFError, RecursionError, KeyError, IndexError,
             AttributeError, TypeError, ArithmeticError, NotImplementedError) as exc:
         raise ValueError("Invalid or incomplete approval archive") from exc
+
+
+def inspect(path, candidate, *, replay=False):
+    with checked(path, candidate, replay=replay) as (_, result):
+        return result
