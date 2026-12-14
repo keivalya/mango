@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import re
+import stat
 import zlib
 from datetime import datetime
 from zipfile import BadZipFile, ZipFile
@@ -23,6 +24,10 @@ def verified_bundle(result):
     hashes = json.loads(listing)
     expected = set(hashes) | {"manifest.json", "approval.json"}
     with ZipFile(io.BytesIO(data)) as bundle:
+        for entry in bundle.infolist():
+            if (entry.orig_filename != entry.filename or not runner.schema.portable_path(entry.filename)
+                    or stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)):
+                raise Conflict("Unsafe archive entry")
         names = bundle.namelist()
         if len(names) != len(expected) or set(names) != expected:
             raise Conflict("Unexpected or duplicate files")

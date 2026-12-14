@@ -22,7 +22,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import decision
 import lock
-from plan import PLAN_FORMAT, REPORT_FORMAT, format_version, require, validate
+from plan import PLAN_FORMAT, REPORT_FORMAT, format_version, portable_path, require, validate
 
 SCRIPTS = Path(__file__).resolve().parent
 SOURCES = ("intent.txt", "plan.json", "model.py", "guide.md")
@@ -514,6 +514,7 @@ def inspect_candidate(project, receipt=None):
     require(report.get("status") == "review", f"Run {run.name} failed. See {run / 'report.json'}")
     listing = run / "manifest.json"
     expected = load(listing)
+    require(all(portable_path(name) for name in expected), "Unsafe archive path")
     require(
         expected == manifest(run, (p for p in files(run) if p != listing)),
         "Candidate contents changed. Rebuild before approval.",

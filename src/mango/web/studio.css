@@ -1105,3 +1105,16 @@ body[data-design="new"] #design:has(#try-doodle:not([hidden])) {
 #measure .keep { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 13px; }
 #measure .keep input { flex: none; accent-color: var(--ink); }
 #design #saved-measurements { margin: 0 0 8px; background: var(--warm); min-height: 36px; }
+
+#dimensions {
+  width: min(780px, calc(100% - 24px)); padding: 16px; border: 1px solid var(--line);
+  border-radius: 22px; background: var(--paper); color: var(--ink);
+  box-shadow: 0 20px 80px #33291625;
+}
+#dimensions::backdrop { background: #25262455; }
+#dimensions > div { display: flex; align-items: center; justify-content: space-between; }
+#dimensions b { padding-left: 8px; overflow-wrap: anywhere; }
+#dimensions canvas { position: static; display: block; height: min(58dvh, 500px); cursor: default; }
+#dimensions [role=group] { width: fit-content; margin: 12px auto 0; background: #f1f0ea; padding: 4px; border-radius: 16px; }
+#dimensions [role=group] button { border-radius: 12px; padding: 0 clamp(10px, 4vw, 22px); }
+#dimensions [aria-pressed=true] { background: var(--ink); color: white; }

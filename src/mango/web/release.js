@@ -100,20 +100,25 @@ function approved(section, summary) {
   heading.textContent = decision.revision;
   section.append(heading);
   showVerification(section, summary);
-  control(section, "Save approved ZIP", async status => {
-    const response = await requestRelease("bundle", candidate);
-    if (!response.ok || response.headers.get("Content-Type") !== "application/zip") {
-      status.textContent = "Couldn’t verify this version. Reopen the latest design before exporting.";
-      return;
-    }
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "v" + decision.run + ".zip";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    status.textContent = "Files verified. Download started.";
-  });
+  save("Save approved ZIP", "bundle", "application/zip", ".zip");
+  save("Save offline review", "offline", "text/html", ".html");
+
+  function save(label, operation, mime, extension) {
+    control(section, label, async status => {
+      const response = await requestRelease(operation, candidate);
+      if (!response.ok || response.headers.get("Content-Type") !== mime) {
+        status.textContent = "Couldn’t verify this version. Reopen the latest design before exporting.";
+        return;
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "v" + decision.run + extension;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      status.textContent = "Files verified. Download started.";
+    });
+  }
 }
 
 function confirmation(body, summary, refresh) {

@@ -263,9 +263,13 @@ class Transport:
                 record["receipt"] = measurements.inspected(record, self.measurement_key)
                 return handler.reply(json.dumps(record).encode())
             body = json.loads(data.decode("utf-8"))
-            if route in {"jobs/approve", "jobs/bundle"}:
-                download = route == "jobs/bundle"
+            if route in {"jobs/approve", "jobs/bundle", "jobs/offline"}:
+                download = route != "jobs/approve"
                 result = studio_release.release(self, body, download=download)
+                if route == "jobs/offline":
+                    from . import offline
+
+                    return handler.reply(offline.render(result), "text/html", f"v{body['candidate'].split('-')[0]}.html")
                 if download:
                     return handler.reply(result, "application/zip", f"v{body['candidate'].split('-')[0]}.zip")
                 return handler.reply(json.dumps(result).encode())

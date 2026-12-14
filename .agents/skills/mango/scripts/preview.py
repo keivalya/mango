@@ -37,6 +37,12 @@ def write_preview(
     high = [max(axis) for axis in zip(*(box.max for box in bounds))]
     center = [(a + b) / 2 for a, b in zip(low, high)]
     size = [round(b - a, 3) for a, b in zip(low, high)]
+    # Bounds come from the solids read back from STEP, before tessellation.
+    # Use the preview frame so isolated parts can be centered without mesh estimates.
+    bounds_mm = {
+        key: [[round(v - c, 6) for v, c in zip(end, center)] for end in (box.min, box.max)]
+        for key, box in zip(parts, bounds)
+    }
     meshes = []
     for i, (key, part) in enumerate(parts.items()):
         points, faces = part.tessellate(0.1)
@@ -57,7 +63,7 @@ def write_preview(
     # coordinates such as joint axes and the trace into the mesh frame. Older previews lack it.
     origin = [round(c, 6) + 0.0 for c in center]
     data = json.dumps(
-        {"name": name, "size": size, "origin_mm": origin, "meshes": meshes},
+        {"name": name, "size": size, "origin_mm": origin, "part_bounds_mm": bounds_mm, "meshes": meshes},
         separators=(",", ":"),
         allow_nan=False,
     )

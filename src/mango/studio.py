@@ -20,6 +20,7 @@ STATIC = {
     "reference.js": ("reference.js", "text/javascript"),
     "composer.js": ("composer.js", "text/javascript"),
     "studio.js": ("studio.js", "text/javascript"),
+    "dimensions.js": ("dimensions.js", "text/javascript"),
     "drive.js": ("drive.js", "text/javascript"),
     "release.js": ("release.js", "text/javascript"),
     "motion.js": ("motion.js", "text/javascript"),
@@ -74,10 +75,27 @@ def artifact(run, name, identity, context=None, history=None, failed=None, attem
         return listing
     if name in DOWNLOADS:
         return read(run, name, hashes)
-    if name == "model":
+    if name in ("model", "dimensions"):
         # Older builds embed centered meshes in an offline HTML viewer. Extract JSON only.
         data = read(run, "preview.html", hashes).partition(MODEL_TAG)[2].partition(b"</script>")[0]
-        return encode(json.loads(data))
+        model = json.loads(data)
+        if name == "dimensions" or "part_bounds_mm" in model:
+            from .dimensions import drawing
+
+            step = run / "assembly.step"
+            try:
+                if step.is_symlink() or not step.is_file() or runner._digest(step) != hashes.get("assembly.step"):
+                    raise ValueError("Assembly changed")
+                record = drawing(model, identity)
+            except (ValueError, TypeError, OSError, KeyError, OverflowError):
+                if name == "dimensions":
+                    raise ValueError("Cannot verify dimensions") from None
+                # Preserve mesh inspection when the solid measurements are unavailable.
+                model.pop("part_bounds_mm", None)
+            else:
+                if name == "dimensions":
+                    return encode(record)
+        return encode(model)
     if name == "motion":
         return encode(motion(run, hashes))
     if name != "summary":

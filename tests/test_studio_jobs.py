@@ -142,6 +142,7 @@ class TransportTests(unittest.TestCase):
             candidate = call("latest/summary")[1]["candidate"]
             body = {"candidate": candidate}
             self.assertEqual(call("jobs/bundle", body)[0], 409)
+            self.assertEqual(call("jobs/offline", body)[0], 409)
             self.assertEqual(call("jobs/approve", body, **{"X-Mango-Token": "other"})[0], 403)
             self.assertEqual(call("jobs/approve", {**body, "path": "/tmp"})[0], 400)
             self.assertEqual(call("jobs/approve", {"candidate": "latest"})[0], 400)
@@ -164,6 +165,11 @@ class TransportTests(unittest.TestCase):
             status, data = call("jobs/bundle", body)
             self.assertEqual(status, 200)
             self.assertEqual(data, local.archive.read_bytes())
+            status, html = call("jobs/offline", body)
+            self.assertEqual(status, 200)
+            self.assertIn(candidate.encode(), html)
+            self.assertIn(b"Content-Security-Policy", html)
+            self.assertEqual(data, local.archive.read_bytes())
             with zipfile.ZipFile(io.BytesIO(data)) as source:
                 self.assertEqual(json.loads(source.read("approval.json"))["candidate"], candidate)
                 with zipfile.ZipFile(local.archive, "w") as changed:
@@ -173,6 +179,7 @@ class TransportTests(unittest.TestCase):
                             content = b"!" + content[1:]
                         changed.writestr(name, content)
             self.assertEqual(call("jobs/bundle", body)[0], 409)
+            self.assertEqual(call("jobs/offline", body)[0], 409)
             local.archive.write_bytes(data)
             (local.run / "guide.md").write_text("added evidence")
             self.assertEqual(call("jobs/bundle", body)[0], 409)

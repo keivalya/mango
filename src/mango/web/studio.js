@@ -1,3 +1,4 @@
+import { compareSizes, dimensions } from "./dimensions.js";
 import { driverView, motorView, offerChange, partRequests } from "./drive.js";
 import { doodleQuestions, releaseAction } from "./release.js";
 import { at, locate, outline, poses, same, sample, scene, tracked } from "./motion.js";
@@ -44,6 +45,7 @@ const view = viewport(canvas, { select: choose, escape });
 let info = null;
 /** @type {Run[]} */
 let runs = [];
+let partBounds = null;
 let parts = [],
   selected = null,
   request = 0,
@@ -436,6 +438,9 @@ function partView(id) {
         }
       }
       const changes = node("div", "", block, "part-actions");
+      if (info.candidate && Object.hasOwn(partBounds ?? {}, id)) {
+        button("Dimensions", changes, () => dimensions(read, run, info.candidate, parts, id, named(id)));
+      }
       if (canEdit) {
         button("Change this part", changes, () => {
           leave();
@@ -450,7 +455,10 @@ function partView(id) {
       node("summary", "Technical details", details);
       if (named(id) !== part.name) pair(details, "Name", part.name);
       pair(details, "Part ID", part.id);
-      pair(details, "Size", part.high.map((v, k) => +(v - part.low[k]).toFixed(2)).join(" × ") + " mm", "Measured in CAD");
+      const exact = Object.hasOwn(partBounds ?? {}, id);
+      const [low, high] = exact ? partBounds[id] : [part.low, part.high];
+      pair(details, "Size", high.map((v, k) => +(v - low[k]).toFixed(3)).join(" × ") + " mm",
+        exact ? "STEP bounds" : "Mesh estimate");
       const body_ = info.balance?.parts?.find((row) => row.id === id);
       if (body_)
         pair(details, "Mass", body_.mass_g ? body_.mass_g + " g" : "Unknown",
@@ -562,6 +570,8 @@ function reviewView() {
       }
       if (!trialActive) releaseAction(body, info, push, refresh);
       const links = node("div", "", body, "rows");
+      if (frameOrigin && info.candidate && !trialActive)
+        button("Dimensions", links, () => dimensions(read, run, info.candidate, parts, null, "Assembly dimensions"));
       if (canChangeMotors())
         button("Drive motors", links, () => push(motorView(info, motors, changeDrive, null, n => propose("motor", n))));
       if (canChangeDriver()) button("Motor driver", links, openDriver);
@@ -1316,6 +1326,7 @@ async function load() {
     info = summary;
     runs = summary.history;
     parts = view.load(model ?? { size: [1, 1, 1], meshes: [] });
+    partBounds = model?.part_bounds_mm ?? null;
     frameOrigin = Array.isArray(model?.origin_mm) ? model.origin_mm : null;
     if (previewCamera) {
       view.restore(previewCamera);
@@ -1752,24 +1763,26 @@ async function comparePart(id, number, earlier) {
     title.textContent = meshes[1].name;
     // Preview coordinates are relative to the assembly. Align the two part centers
     // and fit their union once so toggling never rescales a changed dimension away.
-    const aligned = meshes.map(mesh => {
-      const center = [0, 1, 2].map(axis => {
-        let lo = Infinity, hi = -Infinity;
-        for (const point of mesh.points) {
-          lo = Math.min(lo, point[axis]);
-          hi = Math.max(hi, point[axis]);
+    const exact = models.every(model => Object.hasOwn(model.part_bounds_mm ?? {}, id));
+    const bounds = meshes.map((mesh, index) => {
+      if (exact) return models[index].part_bounds_mm[id];
+      const low = [Infinity, Infinity, Infinity], high = low.map(() => -Infinity);
+      for (const point of mesh.points) {
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], point[k]);
+          high[k] = Math.max(high[k], point[k]);
         }
-        return (lo + hi) / 2;
-      });
+      }
+      return [low, high];
+    });
+    const aligned = meshes.map((mesh, index) => {
+      const [low, high] = bounds[index];
+      const center = low.map((v, k) => (v + high[k]) / 2);
       return { ...mesh, points: mesh.points.map(point => point.map((x, i) => x - center[i])) };
     });
     scene.hidden = controls.hidden = false;
     const pair = camera.load({ size: models[1].size, meshes: aligned });
-    const changes = ["Width", "Depth", "Height"].flatMap((label, axis) => {
-      const [before, after] = pair.map(mesh => +(mesh.high[axis] - mesh.low[axis]).toFixed(2));
-      return before === after ? [] : [label + " " + before + " → " + after + " mm"];
-    });
-    output.textContent = changes.join(" · ") || "Same outer dimensions";
+    output.textContent = (exact ? "" : "Mesh estimate · ") + compareSizes(bounds);
     const buttons = controls.querySelectorAll("button");
     function show(index) {
       pair.forEach((part, i) => {

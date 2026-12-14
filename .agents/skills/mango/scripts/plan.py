@@ -22,6 +22,14 @@ TOKEN = re.compile(
 )
 
 
+def portable_path(name):
+    """A relative, unambiguous file name on both Windows and POSIX."""
+    return (isinstance(name, str) and not re.search(r'[\\:<>|"\x00-\x1f?*]', name)
+            and all(part and not part.endswith((" ", ".")) and not re.fullmatch(
+                r"(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?", part)
+                    for part in name.split("/")))
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)

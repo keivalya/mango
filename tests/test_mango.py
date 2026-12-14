@@ -22,7 +22,7 @@ mango = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mango)
 
 import build123d as cad
-from mango import cli, runner
+from mango import cli, runner, studio
 from plan import motion as motion_spec
 from plan import validate
 from synthesize import synthesize
@@ -317,6 +317,21 @@ class ReviewTests(unittest.TestCase):
         )
         # Studio still reads the model from the one tag older builds used.
         self.assertEqual(preview.count('<script type="application/json" id="model">'), 1)
+
+    def test_drawing_dimensions_match_reimported_step(self):
+        data = json.loads(studio.artifact(self.run, "dimensions", self.candidate))
+        self.assertEqual(data["candidate"], self.candidate)
+        assembly = cad.import_step(self.run / "assembly.step")
+        for measured, expected in zip(data["size"], assembly.bounding_box().size, strict=True):
+            self.assertAlmostEqual(measured, expected, places=3)
+        for part in assembly.children:
+            box = part.bounding_box()
+            drawing = data["parts"][part.label]
+            for measured, expected in zip(drawing["size"], box.size, strict=True):
+                self.assertAlmostEqual(measured, expected, places=5)
+            center = box.center() - assembly.bounding_box().center()
+            for measured, expected in zip(drawing["center"], center, strict=True):
+                self.assertAlmostEqual(measured, expected, places=5)
 
     def test_preview_records_its_frame(self):
         # Meshes are centred for viewing. origin_mm maps them back to the plan's coordinates.

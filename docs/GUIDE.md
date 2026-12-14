@@ -94,6 +94,20 @@ Approval records your design decision. Any manual checks remain open. A folder o
 
 If another tab changes the design, refresh and review the current version before confirming again. If a download fails verification, keep the original archive for investigation. Check the version with `mango status PROJECT` and rebuild from trusted inputs when needed. Never replace the files inside an approved ZIP.
 
+## Review without Studio
+
+After approval, choose **Save offline review** in Studio or run the following command from your terminal.
+
+```sh
+mango offline doodle --out doodle-review.html
+```
+
+Open the HTML file in a browser. It contains the 3D model, dimensions, recorded motion, requirements, parts, checks and version details available for this design. Choose a part to isolate it. Choose **Dimensions** to switch between views. Expand a requirement to see the checks behind it. Older designs may lack part dimensions, playback or controller studies.
+
+Export needs the current approved project and its ZIP. Mango checks the archive against the recorded version before creating the page. Use a new filename outside the project’s run, source and release folders. Viewing the saved page requires no server or internet connection.
+
+Keep the approved ZIP as your engineering record. The HTML is a separate copy for review and can be edited after export. Check **Version and sources** for redistribution restrictions before sharing. The page can contain model geometry, prices, saved reference measurements and controller traces.
+
 ## Try Doodle
 
 **No account needed for the demo.** Run `mango demo` or press **Ctrl+D** in the workspace. Doodle is a small drawing robot with two wheels and a marker. The first CAD build may take a minute. The result leads with how closely the marker followed the square and the check that most needs you, with up to three actions. Select **Open 3D**, then drag to orbit, scroll to zoom, or open **Parts** and hide the deck to inspect the motors.
@@ -101,6 +115,10 @@ If another tab changes the design, refresh and review the current version before
 **Try Doodle in your browser** with `mango studio --doodle`. Select **Try Doodle**. You can stop the build and resume it later. For an existing project, `mango studio doodle` opens the saved model for review.
 
 **Review** explains what passed and what still needs checking. Choose **Technical details** for individual checks and measurements. **Files** lists downloads. Escape steps back one level. Stop the server with Ctrl+C.
+
+Choose **Review → Dimensions** for the whole robot or **Explore parts → Left wheel → Dimensions** for one part. Switch between **Top**, **Front** and **Right**. On Doodle, the wheel is 8 mm wide from above and 40 mm across from the right. Press Escape to return to the same 3D view.
+
+Dimensions show the outer limits in millimetres along the assembly axes. Mango measures the solids read back from the STEP file. These values describe the model, so they may differ from an earlier reference image. Older builds may show only assembly dimensions. Rebuild to enable part drawings. When either version lacks solid measurements, the comparison labels its values as mesh estimates.
 
 Select **Explore parts** and choose **Left wheel**. Open **View tools** and choose **Explode** to see how the wheel fits onto its motor. **Reset view** in the same menu restores the assembly, and **Back** returns to the result.
 
