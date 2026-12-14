@@ -12,6 +12,10 @@ PROVIDERS = {"codex": "Codex", "claude": "Claude Code", "gemini": "Gemini CLI"}
 _TIMEOUT_SECONDS = 300
 
 
+class ProviderTimeout(RuntimeError):
+    """The local provider exceeded its own deadline."""
+
+
 def installed() -> list[str]:
     """Detect executable availability without inspecting credentials or starting sessions."""
     return [name for name in PROVIDERS if shutil.which(name)]
@@ -125,7 +129,7 @@ async def generate(provider: str, prompt: str, *, model: str | None = None) -> s
             await asyncio.gather(io, return_exceptions=True)
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            raise RuntimeError(f"{name} timed out. Check your connection and retry.") from None
+            raise ProviderTimeout(f"{name} timed out. Check your connection and retry.") from None
 
     if process.returncode or not out.strip():
         # Both streams can include prompt contents, filenames or account details.

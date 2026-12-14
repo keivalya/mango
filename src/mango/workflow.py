@@ -536,13 +536,14 @@ def demo(destination=None, cad_dir=None, *, power=False, motor=None, board="2130
     return project
 
 
-async def resume(project, emit=print, provider=None, model=None):
+async def resume(project, emit=print, provider=None, model=None, *, observe=None):
     with locks.hold(project):
         clean(project)
-        return await _resume(project, emit, provider, model)
+        return await _resume(project, emit, provider, model, observe=observe)
 
 
-async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda _: None):
+async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda _: None, observe=None):
+    notify = observe if observe is not None else lambda event: None
     state = session(project)
     design(project)  # Refuse plan or geometry formats newer than this Mango
     phase = state.get("phase")
@@ -604,6 +605,7 @@ async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda 
             before = digests(project)
             prompt = instructions(state["intent"], scrub(previous, project), issue,
                                   None if managed else records(project))
+            notify("call")
             text = await providers.generate(selected, prompt, model=state["model"])
             state["attempts_left"] -= 1  # A reply uses an attempt. Failed calls and cancellations do not.
             emit("Checking the plan and feature dimensions")
@@ -621,6 +623,7 @@ async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda 
                     payload["geometry"], plan["parameters"], {p["id"] for p in plan["parts"]}
                 )
             except (ValueError, KeyError, TypeError, OverflowError) as exc:
+                notify("invalid_plan")
                 issue = f"Invalid design. {exc}"
                 state["issue"] = issue
                 write_session(project, state)
@@ -644,10 +647,12 @@ async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda 
             phase, issue = "build", ""
         try:
             stage("cad")
+            notify("build")
             result = await runner.run(
                 project, emit=emit, locked=True, attempt=attempt, recipe_only=bool(attempt)
             )
         except RuntimeError as exc:
+            notify("build_failed")
             issue = redact(str(exc), project)[-3500:]
             phase = "design"
             state.update(phase=phase, issue=issue)

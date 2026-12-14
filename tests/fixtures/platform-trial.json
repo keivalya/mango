@@ -1,0 +1,7 @@
+{
+  "brief": "Make a robot base no more than 80 mm wide.",
+  "requirements": {"R1": "Width at most 80 mm"},
+  "checks": [
+    {"id": "base_width", "requirement": "R1", "kind": "size", "part": "base", "axis": "x", "max": 80}
+  ]
+}
