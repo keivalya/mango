@@ -15,3 +15,21 @@ class SquareTests(unittest.TestCase):
         self.assertIn("outside", benchmark.square_error(reversed(trace)))
         trace[25]["tool_x_mm"] = -5
         self.assertIn("sample 25", benchmark.square_error(trace))
+
+
+class HingeTests(unittest.TestCase):
+    def test_first_bad_sample(self):
+        geometry = benchmark.geometry
+        rows = [
+            dict(time_s=0, hinge_deg=0, tool_x_mm=20, tool_y_mm=0),
+            dict(time_s=0.01, hinge_deg=0.9, tool_x_mm=20.628293, tool_y_mm=0),
+        ]
+        joint = {"origin": [20, 0, 12], "axis": [0, 1, 0]}
+        for change in ({"axis": [0, -1, 0]}, {"origin": [21, 0, 12]}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "sample 1 .*tip differs"):
+                geometry.arc({**joint, **change}, geometry.TIP, rows)
+        with self.assertRaisesRegex(ValueError, "sample 2: incomplete"):
+            geometry.arc(joint, geometry.TIP, rows)
+        rows[1]["hinge_deg"] = 96
+        with self.assertRaisesRegex(ValueError, "sample 1 .*outside limits"):
+            geometry.arc(joint, geometry.TIP, rows)

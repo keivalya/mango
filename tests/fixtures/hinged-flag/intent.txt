@@ -1,0 +1,1 @@
+On a 60 × 40 × 10 mm base, swing a 40 mm flag from upright toward +X through 90 degrees in one second. Pivot at (20, 0, 12) mm about +Y. Keep the angle between -5 and 95 degrees.

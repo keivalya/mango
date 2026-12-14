@@ -86,6 +86,16 @@ class Approved:
             _require(self.index["result"] != "fail", "Controller checks failed")
         verification.check_receipt(receipt, self.index)
 
+    def copy_verified(self, name, target):
+        """Stream a large member to a caller-owned scratch file. Use only after success."""
+        _require(name in self.hashes, f"Missing evidence: {name}")
+        digest = hashlib.sha256()
+        with self.bundle.open(name) as source:
+            for block in iter(lambda: source.read(MIB), b""):
+                digest.update(block)
+                target.write(block)
+        _require(digest.hexdigest() == self.hashes[name], f"Record changed: {name}")
+
     def read(self, name):
         _require(name in self.hashes, f"Missing evidence: {name}")
         _require(self.bundle.getinfo(name).file_size <= MAX_RECORD, f"Record too large: {name}")

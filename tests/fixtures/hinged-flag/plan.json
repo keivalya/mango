@@ -1,0 +1,30 @@
+{
+  "format_version": 3,
+  "name": "Hinged flag",
+  "assumptions": ["Ideal pivot with no support geometry."],
+  "interfaces": [],
+  "parameters": {},
+  "requirements": [
+    {"id": "R1", "text": "Use a 60 × 40 × 10 mm base and a 40 mm flag."},
+    {"id": "R2", "text": "Rotate 90 degrees about +Y in one second at (20, 0, 12) mm within limits of -5 to 95 degrees."}
+  ],
+  "parts": [
+    {"id": "base", "name": "Base", "material": "PLA", "process": "FDM"},
+    {"id": "flag", "name": "Flag", "material": "PLA", "process": "FDM"}
+  ],
+  "features": [{"id": "body", "depends_on": [], "operation": "Extrude base and flag."}],
+  "checks": [
+    {"id": "width", "requirement": "R1", "kind": "size", "part": "assembly", "axis": "x", "min": 59.99, "max": 60.01},
+    {"id": "height", "requirement": "R1", "kind": "size", "part": "flag", "axis": "z", "min": 39.99, "max": 40.01},
+    {"id": "wave", "requirement": "R2", "kind": "review", "method": "Inspect the tip arc and the pivot."}
+  ],
+  "motion": {
+    "frame": {"forward": "+y", "origin": "Centre of the base on the ground"},
+    "joints": [
+      {"id": "hinge", "type": "revolute", "parent": "base", "child": "flag", "origin": [20, 0, 12], "axis": [0, 1, 0], "limits_deg": [-5, 95]}
+    ],
+    "actuators": [{"id": "servo", "part": "base", "joint": "hinge", "counts_per_rev": 360, "direction": 1}],
+    "tool": {"part": "flag", "at": [20, 0, 52]},
+    "commands": [{"start_s": 0, "duration_s": 1, "counts": {"servo": 90}}]
+  }
+}

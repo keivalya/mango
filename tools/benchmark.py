@@ -1,4 +1,4 @@
-"""Score one approved Doodle reference build against a frozen software baseline."""
+"""Score an approved reference build against a frozen software baseline."""
 import argparse
 import csv
 import io
@@ -8,6 +8,11 @@ import time
 from collections import Counter
 
 from mango import archive
+
+if __package__:
+    from . import benchmark_geometry as geometry
+else:
+    import benchmark_geometry as geometry
 
 # Version these expectations independently of the editable example and candidate.
 CASE = "doodle-v1"
@@ -105,15 +110,22 @@ def score(bundle, replay):
     return issues
 
 
-def evaluate(path, candidate):
+def evaluate(path, candidate, case=CASE):
     started = time.monotonic()
-    result = {"case": CASE, "candidate": candidate}
+    result = {"case": case, "candidate": candidate}
     try:
         with archive.checked(path, candidate, replay=True) as (bundle, evidence):
-            issues = score(bundle, evidence["replay"])
+            if case == CASE:
+                measured, issues = geometry.doodle(bundle)
+                issues.extend(score(bundle, evidence["replay"]))
+            elif case == geometry.FLAG:
+                measured, issues = geometry.flag(bundle)
+            else:
+                raise ValueError("Unknown benchmark case")
+            result["measured"] = measured
             result.update(status="blocked" if issues else "matched", issues=issues,
                           manual_checks=evidence["manual_checks"], replay=evidence["replay"])
-    except (ValueError, OSError, csv.Error) as exc:
+    except (ValueError, OSError, RuntimeError, csv.Error) as exc:
         result.update(status="invalid", issues=[str(exc)])
     result["evaluation_ms"] = round((time.monotonic() - started) * 1000)
     return result
@@ -123,7 +135,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
     parser.add_argument("candidate")
+    parser.add_argument("--case", choices=(CASE, geometry.FLAG), default=CASE)
     args = parser.parse_args()
-    result = evaluate(args.archive, args.candidate)
+    result = evaluate(args.archive, args.candidate, args.case)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result["status"] == "matched" else 1)

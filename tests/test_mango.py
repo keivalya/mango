@@ -64,6 +64,30 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, success, result.stderr)
 
 
+class FlagBenchmarkTests(unittest.TestCase):
+    def test_approved_sweep_without_project(self):
+        from tools import benchmark
+
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        project = work / "flag"
+        shutil.copytree(ROOT / "tests/fixtures/hinged-flag", project)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mango.build(project), 0)
+            candidate = mango.token(project / "runs/001")
+            mango.approve(project, candidate)
+        path = work / "flag.zip"
+        shutil.move(project / "releases/v001.zip", path)
+        shutil.rmtree(project)
+        result = benchmark.evaluate(path, candidate, "hinged-flag-v1")
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["manual_checks"], 1)
+        arc = result["measured"]["arc"]
+        self.assertEqual(arc["samples"], 101)
+        self.assertLess(arc["max_tip_error_mm"], 0.000001)
+        for value, expected in zip(arc["endpoint_mm"], (60, 0, 12)):
+            self.assertAlmostEqual(value, expected)
+
+
 class ReviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -153,6 +177,7 @@ class ReviewTests(unittest.TestCase):
         scored = benchmark.evaluate(path, version)
         self.assertEqual(scored["status"], "blocked")
         self.assertIn("width missing or outside limits", scored["issues"])
+        self.assertTrue(any("width report disagrees with STEP" in issue for issue in scored["issues"]))
         self.assertIn("part or BOM entry missing or duplicated: marker", scored["issues"])
         members["report.json"], members["BOM.csv"] = original_report, original_bom
 
