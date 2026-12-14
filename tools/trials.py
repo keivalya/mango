@@ -40,7 +40,7 @@ def evidence(case, snapshot):
     unsupported = set(case.get("unsupported", []))
     unresolved = set(case["requirements"]) - unsupported
     row = dict(unsupported=sorted(unsupported), manual_checks=0, missing_bom=None, controller="unknown")
-    if snapshot and snapshot.run and snapshot.status in ("failed", "review"):
+    if snapshot and snapshot.run and snapshot.status in ("failed", "review", "approved"):
         run = snapshot.run
         row["manual_checks"] = sum(c.get("status") == "manual" for c in snapshot.checks)
         try:
@@ -101,6 +101,8 @@ class Trial:
         if snapshot and snapshot.run:
             self.previous_run = snapshot.run
             row["run"] = snapshot.run.name
+            if snapshot.candidate:
+                row["candidate"] = snapshot.candidate
         self.write(row)
         self.last = row
         self.active = self.build = None
@@ -139,6 +141,8 @@ def summarize(records):
         if row["trial"] != len(trials) + 1 or row["trial"] > header["trials"]:
             raise ValueError("Duplicate or out-of-order trial")
         if row["type"] == "attempt":
+            if pending and pending[-1]["status"] == "review":
+                raise ValueError("Another attempt followed a review in the same trial")
             pending.append(row)
             attempts.append(row)
             continue

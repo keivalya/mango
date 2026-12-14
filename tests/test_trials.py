@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mango import providers
-from tools import trials
+from tools import qualify, trials
 from test_workflow import response
 
 
@@ -30,6 +30,10 @@ class TrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary["repair_recovery"], {"success": 1, "total": 2})
         self.assertEqual(summary["unresolved"], {"R1": 2})
         self.assertEqual(summary["frozen_requirements_met"], {"success": 2, "total": 4})
+        audit = qualify.holdout(self.case, self.folder / "trials.jsonl")
+        self.assertEqual(audit["false_passes"], [])
+        self.assertEqual(audit["unverified"], [])
+        self.assertIn("development fixture cannot serve as the holdout", audit["blockers"])
         self.assertEqual(summary["calls"], 8)
         self.assertEqual(summary["repairs"], 4)
         self.assertGreater(summary["build_ms"], 0)
@@ -41,6 +45,8 @@ class TrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["unresolved"] for r in repair], [["R1"], ["R1"], []])
         self.assertEqual(repair[-1]["missing_bom"], 0)
         self.assertEqual(trials.summarize(rows[:-1])["incomplete_attempts"], 1)
+        with self.assertRaisesRegex(ValueError, "same trial"):
+            trials.summarize(rows[:2] + [dict(rows[1], attempt=2)])
         with self.assertRaises(ValueError):
             trials.summarize(rows[:1] + rows[2:])
 
@@ -75,3 +81,23 @@ class TrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary["unresolved"], {"R1": 1})
         with self.assertRaises(FileExistsError):
             await trials.run(self.case, self.folder, "codex", 1, 60)
+
+    async def test_relaxed_limit_is_a_false_pass_even_when_ledger_is_optimistic(self):
+        self.generate.return_value = response(90, limit=100)
+        await trials.run(self.case, self.folder, "codex", 1, 180)
+        ledger = self.folder / "trials.jsonl"
+        rows = self.records()
+        rows[1]["unresolved"] = []
+        ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        audit = qualify.holdout(self.case, ledger)
+        self.assertEqual(audit["summary"]["first_pass"]["success"], 1)
+        issues = audit["false_passes"][0]["issues"]
+        self.assertIn("ledger disagrees with saved evidence", issues)
+        self.assertTrue(any("outside frozen limits" in issue for issue in issues))
+        rows[1].pop("candidate")
+        ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        incomplete = qualify.holdout(self.case, ledger)
+        self.assertEqual(incomplete["false_passes"], [])
+        self.assertEqual(incomplete["unverified"][0]["reason"], "missing or changed candidate")
+        with self.assertRaisesRegex(ValueError, "frozen case"):
+            qualify.holdout({**self.case, "role": "holdout"}, ledger)

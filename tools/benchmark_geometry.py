@@ -17,15 +17,19 @@ ARC_MM = 0.01
 
 def read_step(bundle):
     """Copy only the verified STEP, including assemblies larger than the JSON read limit."""
-    import build123d as cad
-
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "assembly.step"
         with path.open("wb") as target:
             bundle.copy_verified("assembly.step", target)
-        assembly = cad.import_step(path)
+        return load_step(path, bundle.json("source/plan.json"))
+
+
+def load_step(path, plan):
+    import build123d as cad
+
+    assembly = cad.import_step(path)
     parts = {child.label: child for child in assembly.children}
-    expected = [part["id"] for part in bundle.json("source/plan.json")["parts"]]
+    expected = [part["id"] for part in plan["parts"]]
     if len(parts) != len(assembly.children) or sorted(parts) != sorted(expected):
         raise ValueError("STEP labels differ from plan")
     if not all(isinstance(part, cad.Solid) and part.is_valid and part.volume > 0 for part in parts.values()):

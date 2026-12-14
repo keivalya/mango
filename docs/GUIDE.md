@@ -359,3 +359,23 @@ uv run --no-project --python 3.12 tools/smoke.py
 Tests use disposable workspaces, mock provider responses and real CAD exports. The suite includes terminal controls, cancellation, repair limits, approval integrity and the contents of the built distributions.
 
 `tools/smoke.py` builds the sdist and wheel and rejects missing resources or private files. It installs the wheel outside the checkout with no provider CLI on PATH, then runs the Doodle demo, a deliberate failure, a rebuild and an approval. Every log and a `smoke-report.json` stay in its work folder.
+
+### Qualify a software release
+
+Run `python tools/qualify.py` from a checkout to list missing evidence. It works offline. Exit code 1 means at least one check is blocked. Exit code 0 means the supplied evidence met the software benchmark. Physical validation and manual design checks remain separate.
+
+Use the same wheel and three approved archives for each native run of `tools/smoke.py --dist DIST`. Repeat `--archive ZIP ID PROFILE` for Doodle (`motion`), Doodle Power (`power`) and the inspection cart (`none`). Keep the three reports separate. Supply version IDs saved independently at approval.
+
+Reserve an unfamiliar brief before generation. Follow [the trial case format](../tests/fixtures/platform-trial.json), add `"role": "holdout"`, and freeze requirement text, IDs and numeric size or gap checks. Add `"require_controller": true` if the brief requires controller evidence. The example is a development fixture and cannot count as the holdout. Keep the original case and each trial project beside the ledger. Only `tools/trials.py run` invokes the selected provider and can consume subscription usage. Use `tools/trials.py report BATCH/trials.jsonl` for offline accounting.
+
+Replace the filenames and IDs below with the actual evidence.
+
+```sh
+python tools/qualify.py --wheel DIST/MANGO.whl \
+  --motion doodle.zip DOODLE_ID --power power.zip POWER_ID \
+  --none cart.zip CART_ID --flag flag.zip FLAG_ID \
+  --holdout case.json BATCH/trials.jsonl \
+  --smoke mac.json --smoke linux.json --smoke windows.json
+```
+
+A review that contradicts the frozen case appears under `false_passes`. Missing or changed candidates appear under `unverified`. Both block qualification. Earlier ledgers without candidate IDs remain readable for accounting. They cannot establish release readiness. The checker trusts the provenance of local trial and host reports. Keep original reports from each machine.
