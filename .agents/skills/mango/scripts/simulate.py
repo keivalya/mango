@@ -14,7 +14,13 @@ import json
 import math
 from pathlib import Path
 
-from plan import cross, dot, motion
+if __package__ == "mango":
+    from . import skill_module
+
+    _plan = skill_module("plan")
+    cross, dot, motion = _plan.cross, _plan.dot, _plan.motion
+else:
+    from plan import cross, dot, motion
 
 FORMAT = 1
 NAME = "Mango kinematic replay"

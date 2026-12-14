@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from mango import studio_release
+from mango import archive, archive_replay, studio_release
 from mango.jobs import Conflict
 from test_verification_history import seal
 from unittest.mock import patch
@@ -70,6 +70,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(runner.snapshot(self.project_dir).candidate, candidate)
         subprocess.run(approve, capture_output=True, check=True)
         self.assertEqual(runner.snapshot(self.project_dir).status, "approved")
+
+        with ZipFile(self.project_dir / "releases/v001.zip") as bundle:
+            approved = archive.Approved(bundle, candidate)
+            replay = archive_replay.reproduce(approved)
+            self.assertEqual(replay["controller"], {
+                "status": "matched", "scenarios": 6, "motor_cases": 6, "traces": 18,
+            })
+            with patch("mango.control_replay.replay", return_value=({}, {})):
+                with self.assertRaisesRegex(ValueError, "trace inventory"):
+                    archive_replay.reproduce(approved)
 
     def test_missing_compiler_preserves_logic_only_evidence(self):
         self.project(False)

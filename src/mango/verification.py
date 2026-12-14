@@ -53,7 +53,7 @@ def review(run, hashes):
 
 def check_binding(run, hashes):
     try:
-        return _check_binding(run, hashes)
+        return check_records(run.name, hashes, lambda name: json.loads((run / name).read_bytes()))
     except (KeyError, AttributeError, TypeError) as exc:
         raise ValueError("Incomplete controller evidence. Rebuild this version.") from exc
 
@@ -80,16 +80,14 @@ def _check_results(index, report, model, compiled):
         raise ValueError("Controller results disagree with the recorded checks.")
 
 
-def _check_binding(run, hashes):
+def check_records(number, hashes, read_json):
     """Tie recorded outputs to the run and its inputs, including pre-M4D.4 IDs.
 
     The caller already checked the manifest against the files. Only fixed paths
     are read here. A restored design can reproduce its bytes under a new run ID.
     """
-    folder = run / "verification"
-
     def read(name):
-        return json.loads((folder / name).read_bytes())
+        return read_json("verification/" + name)
 
     inputs = {name: hashes[name] for name in INPUTS if name in hashes}
     if "verification/index.json" not in hashes:
@@ -99,8 +97,8 @@ def _check_binding(run, hashes):
         raise ValueError("Unsupported controller evidence version.")
     digest = hashes["verification/inputs.json"]
     identity = index.get("input_id")
-    if (index.get("run") != run.name or read("inputs.json") != inputs
-            or identity not in (f"inputs-{digest[:12]}", f"{run.name}-{digest[:12]}")):
+    if (index.get("run") != number or read("inputs.json") != inputs
+            or identity not in (f"inputs-{digest[:12]}", f"{number}-{digest[:12]}")):
         raise ValueError("Controller evidence belongs to a different design version.")
     if index.get("result") == "unavailable":
         if any(k.startswith(("verification/control/", "verification/firmware/")) for k in hashes):
@@ -169,15 +167,8 @@ def _firmware(out, contract, records, model):
     return {"result": record["result"], "report": "firmware/build/build.json"}
 
 
-def stage(run):
-    """Called once before publication. Never append evidence to a saved candidate."""
-    if (run / "manifest.json").exists() or (run / "attempt.json").exists():
-        raise ValueError("Verification requires a new build.")
-    raw = {name: (run / name).read_bytes() for name in INPUTS if (run / name).is_file()}
-    if NETS not in raw:
-        return None
-    data = {name: json.loads(value, object_pairs_hook=interfaces.unique_pairs) for name, value in raw.items()}
-    plan = data[PLAN]
+def controller_slots(data):
+    """Resolve the same declared interfaces for a build and a standalone replay."""
     if SLOTS in data:
         slots = interfaces.slots(data[SLOTS])
         if not any(slot.accepts == "motor_driver" for slot in slots.values()):
@@ -187,6 +178,28 @@ def stage(run):
         if data[NETS].get("profile") not in (electronics.PROFILE, electronics.POWER):
             return None
         slots = interfaces.doodle()
+    return slots
+
+
+def derive(data, slots, source):
+    plan = data[PLAN]
+    contract = control.derive(plan, data.get(PARTS), data[NETS], interfaces.bind(slots, plan), source=source)
+    model = plant.derive(contract, plan, data[PARTS], data.get("balance.json"), data.get(LOAD))
+    model["source"] = source
+    return contract, model
+
+
+def stage(run):
+    """Called once before publication. Never append evidence to a saved candidate."""
+    if (run / "manifest.json").exists() or (run / "attempt.json").exists():
+        raise ValueError("Verification requires a new build.")
+    raw = {name: (run / name).read_bytes() for name in INPUTS if (run / name).is_file()}
+    if NETS not in raw:
+        return None
+    data = {name: json.loads(value, object_pairs_hook=interfaces.unique_pairs) for name, value in raw.items()}
+    slots = controller_slots(data)
+    if slots is None:
+        return None
 
     hashes = {name: hashlib.sha256(value).hexdigest() for name, value in raw.items()}
     listing = (json.dumps(hashes, sort_keys=True, indent=2) + "\n").encode()
@@ -197,12 +210,10 @@ def stage(run):
     (out / "inputs.json").write_bytes(listing)
     index = {"format_version": 2, "run": run.name, "input_id": source["candidate"]}
     try:
-        contract = control.derive(plan, data.get(PARTS), data[NETS], interfaces.bind(slots, plan), source=source)
+        contract, model = derive(data, slots, source)
     except control.ContractError as exc:
         index.update(result="unavailable", reason=str(exc))
     else:
-        model = plant.derive(contract, plan, data[PARTS], data.get("balance.json"), data.get(LOAD))
-        model["source"] = source
         report, traces = control_replay.replay(contract, model)
         control_replay.save(out / "control", contract, report, traces, model)
         compiled = _firmware(out / "firmware", contract, data[PARTS], model)

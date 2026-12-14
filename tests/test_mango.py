@@ -98,6 +98,58 @@ class ReviewTests(unittest.TestCase):
         self.assertAlmostEqual(mesh.bounding_box().min.Z, 0, places=5)
         self.assertTrue((self.run / "preview.html").stat().st_size > 0)
 
+    def test_detached_archive_replay(self):
+        from mango import archive
+
+        mango.approve(self.project, self.candidate)
+        path = self.project.parent / "detached.zip"
+        shutil.move(self.project / "releases/v001.zip", path)
+        shutil.rmtree(self.project)
+        result = archive.inspect(path, self.candidate, replay=True)
+        self.assertEqual(result["replay"]["motion"]["status"], "matched")
+        self.assertEqual(result["replay"]["controller"]["status"], "unavailable")
+        with self.assertRaisesRegex(ValueError, "expected version"):
+            archive.inspect(path, "001-000000000000")
+        with patch.object(archive, "MAX_MEMBER", 1), self.assertRaisesRegex(ValueError, "limits"):
+            archive.inspect(path, self.candidate)
+        with zipfile.ZipFile(path) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+
+        def write(files):
+            with zipfile.ZipFile(path, "w") as bundle:
+                for name, data in files.items():
+                    bundle.writestr(name, data)
+
+        for name, reason in (("../file", "Unsafe"), ("BOM.CSV", "Duplicate")):
+            write({**members, name: b""})
+            with self.assertRaisesRegex(ValueError, reason):
+                archive.inspect(path, self.candidate)
+        write({**members, "BOM.csv": b"changed"})
+        with self.assertRaisesRegex(ValueError, "BOM.csv"):
+            archive.inspect(path, self.candidate)
+
+        def reseal():
+            hashes = {name: mango.digest(data) for name, data in members.items()
+                      if name not in ("manifest.json", "approval.json")}
+            members["manifest.json"] = json.dumps(hashes).encode()
+            version = "001-" + mango.digest(members["manifest.json"])[:12]
+            receipt = json.loads(members["approval.json"])
+            members["approval.json"] = json.dumps({**receipt, "candidate": version}).encode()
+            write(members)
+            return version
+
+        members["source/model.py"] = b"raise AssertionError('never execute')"
+        archive.inspect(path, reseal(), replay=True)
+        # Numeric playback still agrees, but the recomputed CSV must match byte for byte.
+        members["trace.csv"] = members["trace.csv"].replace(b"0.000000,", b"0.0000000,", 1)
+        version = reseal()
+        archive.inspect(path, version)
+        with self.assertRaisesRegex(ValueError, "Motion replay differs"):
+            archive.inspect(path, version, replay=True)
+        del members["trace.csv"]
+        with self.assertRaisesRegex(ValueError, "Incomplete motion"):
+            archive.inspect(path, reseal())
+
     def test_approve_exactly_once(self):
         with self.assertRaises(ValueError):
             mango.approve(self.project, "001-wrong")

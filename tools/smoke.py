@@ -38,6 +38,8 @@ REPO = Path(__file__).resolve().parents[1]
 # a packaging change that drops a resource must fail here rather than redefine "complete".
 WHEEL_REQUIRED = (
     "mango/__init__.py",
+    "mango/archive.py",
+    "mango/archive_replay.py",
     "mango/bom.py",
     "mango/cli.py",
     "mango/control.py",

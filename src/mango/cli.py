@@ -28,6 +28,8 @@ Projects
   mango studio --design ID        Reopen a browser design
   mango studio --cad-dir PATH     Try Doodle with local vendor CAD
   mango studio PROJECT            Open the read-only local 3D workspace
+  mango verify ARCHIVE ID         Check an approved ZIP against the reviewed version
+  mango replay ARCHIVE ID         Recompute recorded motion and controller traces
   mango offline PROJECT --out review.html  Save the approved design for offline review
   mango bom PROJECT               Review costs or use --compare OTHER for a substitution
   mango drive PROJECT             Compare a reference drive with the export
@@ -50,6 +52,8 @@ COMMANDS = {
     "reference": 1,
     "studio": 1,
     "offline": 1,
+    "verify": 2,
+    "replay": 2,
     "bom": 1,
     "drive": 1,
     "control": 1,
@@ -243,6 +247,23 @@ def main(argv=None):
     action, args = opts.action, opts.args
     interactive = not opts.plain and sys.stdin.isatty() and sys.stdout.isatty()
     try:
+        if action in ("verify", "replay"):
+            from . import archive
+
+            result = archive.inspect(Path(args[0]).expanduser(), args[1], replay=action == "replay")
+            replay = result.get("replay")
+            if interactive:
+                say(f"Verified {result['candidate']} · {result['files']} files · {result['manual_checks']} open checks")
+                if replay:
+                    motion, controller = replay["motion"], replay["controller"]
+                    say(f"Motion matched · {motion['samples']} samples" if motion["status"] == "matched"
+                        else "No recorded motion")
+                    say(f"Controller matched · {controller['scenarios']} scenarios · {controller['motor_cases']} motor cases"
+                        if controller["status"] == "matched" else "No controller replay available")
+                    say("CAD and compiled firmware were not rerun.")
+            else:
+                print(json.dumps(result, indent=2))
+            return 2 if replay and replay["status"] == "unavailable" else 0
         if action == "offline":
             from . import offline
 
