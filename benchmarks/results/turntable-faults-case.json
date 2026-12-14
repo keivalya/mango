@@ -1,0 +1,133 @@
+{
+  "role": "fault_injection",
+  "brief": "Build a desktop inspection robot that turns a sample for a fixed camera. Use three coaxial solids centered on the vertical Z axis. Put a rectangular base on the desk, a cylindrical geared motor envelope directly on top, and a circular platter directly on the motor. The base is 96 by 82 by 8 mm. The motor is 32 mm in diameter and 24 mm tall. The platter is 72 mm in diameter and 6 mm thick. Rotate the platter 120 degrees counterclockwise viewed from above in two seconds at constant speed. Track the point on its top rim that starts on the positive X axis. Model the motor and shaft as a single envelope. Omit the external camera, sample, wires and fasteners.",
+  "requirements": {
+    "R1": "Use a 96 by 82 by 8 mm base.",
+    "R2": "Use a 32 mm diameter, 24 mm tall motor envelope.",
+    "R3": "Use a 72 mm diameter, 6 mm thick platter.",
+    "R4": "Stack all three at the origin, resting on the desk with no separation.",
+    "R5": "Turn the top rim 120 degrees about +Z in two seconds."
+  },
+  "checks": [
+    {
+      "id": "base_x",
+      "requirement": "R1",
+      "kind": "size",
+      "part": "base",
+      "axis": "x",
+      "min": 95.99,
+      "max": 96.01
+    },
+    {
+      "id": "base_y",
+      "requirement": "R1",
+      "kind": "size",
+      "part": "base",
+      "axis": "y",
+      "min": 81.99,
+      "max": 82.01
+    },
+    {
+      "id": "base_z",
+      "requirement": "R1",
+      "kind": "size",
+      "part": "base",
+      "axis": "z",
+      "min": 7.99,
+      "max": 8.01
+    },
+    {
+      "id": "motor_x",
+      "requirement": "R2",
+      "kind": "size",
+      "part": "motor",
+      "axis": "x",
+      "min": 31.99,
+      "max": 32.01
+    },
+    {
+      "id": "motor_z",
+      "requirement": "R2",
+      "kind": "size",
+      "part": "motor",
+      "axis": "z",
+      "min": 23.99,
+      "max": 24.01
+    },
+    {
+      "id": "platter_x",
+      "requirement": "R3",
+      "kind": "size",
+      "part": "platter",
+      "axis": "x",
+      "min": 71.99,
+      "max": 72.01
+    },
+    {
+      "id": "platter_z",
+      "requirement": "R3",
+      "kind": "size",
+      "part": "platter",
+      "axis": "z",
+      "min": 5.99,
+      "max": 6.01
+    },
+    {
+      "id": "base_fit",
+      "requirement": "R4",
+      "kind": "gap",
+      "a": "base",
+      "b": "motor",
+      "max": 0.01
+    },
+    {
+      "id": "drive_fit",
+      "requirement": "R4",
+      "kind": "gap",
+      "a": "motor",
+      "b": "platter",
+      "max": 0.01
+    },
+    {
+      "id": "rim_height",
+      "requirement": "R5",
+      "kind": "size",
+      "part": "assembly",
+      "axis": "z",
+      "min": 37.99,
+      "max": 38.01
+    }
+  ],
+  "oracle": {
+    "kind": "vertical_rotary_stack",
+    "order": [
+      "base",
+      "motor",
+      "platter"
+    ],
+    "shapes": [
+      "box",
+      "cylinder",
+      "cylinder"
+    ],
+    "radius_mm": 36,
+    "top_mm": 38,
+    "degrees": 120,
+    "duration_s": 2,
+    "samples": 201,
+    "position_tolerance_mm": 0.01,
+    "angle_tolerance_deg": 0.001
+  },
+  "protocol": {
+    "provider": "on_device",
+    "trials": 3,
+    "timeout_s": 120,
+    "repair_limit": 2
+  },
+  "faults": [
+    "base_width_plus_5_mm",
+    "motor_height_plus_3_mm",
+    "reverse_rotation"
+  ],
+  "source_sha256": "a39c442e2c3d472491708b5ae0e1b97d2b633324c64220840c4d46d2463fe506"
+}

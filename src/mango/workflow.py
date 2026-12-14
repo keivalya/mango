@@ -37,8 +37,8 @@ SAVED = ("intent.txt", "plan.json", "extras/geometry.json", "guide.md", "model.p
 TEMP = ".mango-tmp-"
 
 
-def provider_name(preferred=None):
-    available = providers.installed()
+def provider_name(preferred=None, backend=providers):
+    available = backend.installed()
     selected = preferred or os.getenv("MANGO_PROVIDER") or next(iter(available), None)
     if selected not in available:
         reason = f"Cannot find {selected}" if selected else "No provider found"
@@ -451,11 +451,11 @@ def publish(project, state):
 # ---- Requests ------------------------------------------------------------------------------
 
 
-def design_request(prompt, provider=None, model=None):
+def design_request(prompt, provider=None, model=None, *, backend=providers):
     """Prepare a request without allocating a project or starting a provider."""
     if not prompt.strip():
         raise ValueError("Describe what the robot should do.")
-    provider = provider_name(provider)
+    provider = provider_name(provider, backend)
     request = prompt.strip()
     return {
         "kind": "design",
@@ -496,8 +496,8 @@ def prepare_revision(revise, state, *, part=None):
     return previous
 
 
-def begin(prompt, provider=None, model=None, destination=None, revise=None):
-    state = design_request(prompt, provider, model)
+def begin(prompt, provider=None, model=None, destination=None, revise=None, *, backend=providers):
+    state = design_request(prompt, provider, model, backend=backend)
     if revise is not None:
         with locks.hold(revise):
             previous = prepare_revision(revise, state)
@@ -536,13 +536,13 @@ def demo(destination=None, cad_dir=None, *, power=False, motor=None, board="2130
     return project
 
 
-async def resume(project, emit=print, provider=None, model=None, *, observe=None):
+async def resume(project, emit=print, provider=None, model=None, *, observe=None, backend=providers):
     with locks.hold(project):
         clean(project)
-        return await _resume(project, emit, provider, model, observe=observe)
+        return await _resume(project, emit, provider, model, observe=observe, backend=backend)
 
 
-async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda _: None, observe=None):
+async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda _: None, observe=None, backend=providers):
     notify = observe if observe is not None else lambda event: None
     state = session(project)
     design(project)  # Refuse plan or geometry formats newer than this Mango
@@ -596,17 +596,17 @@ async def _resume(project, emit, provider, model, *, attempt=None, stage=lambda 
                     f"Stopped after two repair attempts. {issue}\n"
                     "Edit the design and run mango build, or ask for a change with mango revise."
                 )
-            selected = provider_name(state["provider"])
+            selected = provider_name(state["provider"], backend)
             write_session(project, state)
             expected = session(project)
             stage("repair" if issue else "requirements")
             label = "Repairing the design" if issue else "Planning the robot"
-            emit(f"{label}  ·  {providers.PROVIDERS[selected]}")
+            emit(f"{label}  ·  {backend.PROVIDERS[selected]}")
             before = digests(project)
             prompt = instructions(state["intent"], scrub(previous, project), issue,
                                   None if managed else records(project))
             notify("call")
-            text = await providers.generate(selected, prompt, model=state["model"])
+            text = await backend.generate(selected, prompt, model=state["model"])
             state["attempts_left"] -= 1  # A reply uses an attempt. Failed calls and cancellations do not.
             emit("Checking the plan and feature dimensions")
             try:

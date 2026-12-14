@@ -9,9 +9,10 @@ from zipfile import BadZipFile
 from mango import archive, interfaces, runner
 
 if __package__:
-    from . import benchmark, smoke, trials
+    from . import benchmark, rotary_check, smoke, trials
 else:
     import benchmark
+    import rotary_check
     import smoke
     import trials
 
@@ -24,7 +25,7 @@ def decode(data):
     return json.loads(data, object_pairs_hook=interfaces.unique_pairs)
 
 
-def check_dimensions(case, snapshot):
+def check_dimensions(case, snapshot, measurements):
     """Use the frozen limits directly, independently of generated checks and pass labels."""
     run = snapshot.run
     plan = decode((run / "source/plan.json").read_bytes())
@@ -50,10 +51,16 @@ def check_dimensions(case, snapshot):
         recorded = rows.get(key, {}).get("value")
         if type(recorded) not in (int, float) or not math.isclose(value, recorded, abs_tol=0.001, rel_tol=0):
             issues.append(f"{key} differs from STEP")
+        measurements.setdefault("values_mm", {})[key] = value
+    if "oracle" in case:
+        try:
+            measurements["motion"] = rotary_check.inspect(case["oracle"], parts, plan, run)
+        except ValueError as exc:
+            issues.append(str(exc))
     return issues
 
 
-def review_issues(case, folder, row):
+def review_issues(case, folder, row, measurements):
     project = folder / f"trial-{row['trial']:03}"
     snapshot = runner.snapshot(project)
     if (not snapshot.candidate or snapshot.candidate != row.get("candidate")
@@ -71,10 +78,14 @@ def review_issues(case, folder, row):
         issues.append("incomplete parts evidence")
     if actual["controller"] == "fail" or (case.get("require_controller") and actual["controller"] != "pass"):
         issues.append("controller evidence failed or missing")
-    return issues + check_dimensions(case, snapshot)
+    return issues + check_dimensions(case, snapshot, measurements)
 
 
 def holdout(case, ledger):
+    return audit_trials(case, ledger, holdout_required=True)
+
+
+def audit_trials(case, ledger, *, holdout_required):
     rows = [decode(line) for line in ledger.read_bytes().splitlines()]
     summary = trials.summarize(rows)
     header = rows[0]
@@ -82,7 +93,7 @@ def holdout(case, ledger):
     if any(header[k] != v for k, v in expected.items() if k not in ("system", "machine", "python")):
         raise ValueError("Ledger does not match the frozen case or trial protocol")
     blockers, false_passes, unverified = [], [], []
-    if case.get("role") != "holdout":
+    if holdout_required and case.get("role") != "holdout":
         blockers.append("case was not reserved as a holdout before generation")
     known = (benchmark.BRIEF, benchmark.geometry.BRIEF, "Make a robot base no more than 80 mm wide.",
              "Design a two-wheel inspection cart under 100 mm wide. Keep the boards 6 mm apart.")
@@ -94,6 +105,7 @@ def holdout(case, ledger):
         blockers.append("one or more trials did not reach review")
     if summary["controller_failures"]:
         blockers.append("controller failure recorded")
+    measurements = {}
     for row in rows[1:]:
         if row["type"] != "attempt":
             continue
@@ -101,7 +113,7 @@ def holdout(case, ledger):
             if row["attempt"] == 0:
                 blockers.append("review without generation")
             try:
-                issues = review_issues(case, ledger.parent, row)
+                issues = review_issues(case, ledger.parent, row, measurements.setdefault(str(row["trial"]), {}))
             except INVALID as exc:
                 unverified.append({"trial": row["trial"], "reason": str(exc)})
                 continue
@@ -111,8 +123,29 @@ def holdout(case, ledger):
         blockers.append("review outcomes lack verifiable evidence")
     if false_passes:
         blockers.append("review outcomes failed independent checks")
-    return {"summary": summary, "case_sha256": header["case_sha256"],
+    return {"summary": summary, "measurements": measurements, "case_sha256": header["case_sha256"],
             "false_passes": false_passes, "unverified": unverified, "blockers": blockers}
+
+
+def interventions(original, folder):
+    case = decode((folder / "case.json").read_bytes())
+    expected = dict(original, role="fault_injection", faults=list(rotary_check.FAULTS),
+                    source_sha256=trials.case_digest(original))
+    if case != expected:
+        raise ValueError("Fault study differs from the original case or intervention protocol")
+    ledger = folder / "trials.jsonl"
+    result = audit_trials(case, ledger, holdout_required=False)
+    runs = [decode(line) for line in ledger.read_bytes().splitlines()]
+    outcomes = [r for r in runs if r["type"] == "trial"]
+    failed = {entry["trial"] for field in ("false_passes", "unverified") for entry in result[field]}
+    if len(outcomes) != len(rotary_check.FAULTS) or any(t["repairs"] == 0 for t in outcomes):
+        result["blockers"].append("not every injected fault triggered repair")
+    result["verified_recovery"] = {
+        "success": sum(t["repairs"] > 0 and t["status"] == "review" and t["trial"] not in failed
+                       for t in outcomes),
+        "total": len(rotary_check.FAULTS),
+    }
+    return result
 
 
 def platform_results(reports, wheel_hash, references):
@@ -174,8 +207,16 @@ def qualify(args):
     if args.holdout:
         try:
             case, ledger = args.holdout
-            results["holdout"] = holdout(decode(case.read_bytes()), ledger)
+            original = decode(case.read_bytes())
+            results["holdout"] = holdout(original, ledger)
             blockers.extend(results["holdout"]["blockers"])
+            if original.get("oracle", {}).get("kind") == "vertical_rotary_stack":
+                if args.interventions:
+                    study = interventions(original, args.interventions)
+                    results["interventions"] = study
+                    blockers.extend(f"Fault study: {reason}" for reason in study["blockers"])
+                else:
+                    blockers.append("rotary fault study missing")
         except INVALID as exc:
             blockers.append(f"Invalid holdout: {exc}")
     else:
@@ -199,6 +240,7 @@ if __name__ == "__main__":
     for name in ("motion", "power", "none", "flag"):
         parser.add_argument("--" + name, nargs=2, metavar=("ZIP", "ID"))
     parser.add_argument("--holdout", type=Path, nargs=2, metavar=("CASE", "LEDGER"))
+    parser.add_argument("--interventions", type=Path, metavar="FOLDER")
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--smoke", type=Path, action="append", default=[])
     result = qualify(parser.parse_args())

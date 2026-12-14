@@ -15,6 +15,10 @@ from pathlib import Path
 from mango import providers, runner, workflow
 
 
+def case_digest(case):
+    return hashlib.sha256(json.dumps(case, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
 def protocol(case, provider, trials, seconds):
     requirements = case["requirements"]
     if not requirements or not all(re.fullmatch(r"R[0-9]+", key) for key in requirements):
@@ -27,9 +31,12 @@ def protocol(case, provider, trials, seconds):
         raise ValueError("Duplicate frozen check ID")
     if any(spec["requirement"] not in requirements for spec in case["checks"]):
         raise ValueError("Unknown requirement in frozen checks")
-    if trials < 1 or not math.isfinite(seconds) or seconds <= 0 or provider not in providers.PROVIDERS:
+    if trials < 1 or not math.isfinite(seconds) or seconds <= 0 or provider not in {*providers.PROVIDERS, "on_device"}:
         raise ValueError("Invalid trial settings")
-    digest = hashlib.sha256(json.dumps(case, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    settings = dict(provider=provider, trials=trials, timeout_s=seconds, repair_limit=workflow.ATTEMPTS - 1)
+    if "protocol" in case and case["protocol"] != settings:
+        raise ValueError("Trial settings differ from the frozen protocol")
+    digest = case_digest(case)
     return dict(type="protocol", format_version=1, case_sha256=digest, trials=trials,
                 timeout_s=seconds, repair_limit=workflow.ATTEMPTS - 1, provider=provider,
                 tools=["generation", "recipe", "local_build"], mango=version("mango-robotics"),
@@ -107,12 +114,12 @@ class Trial:
         self.last = row
         self.active = self.build = None
 
-    async def run(self, destination, settings):
+    async def run(self, destination, settings, backend=providers):
         status = "error"
         try:
             async with asyncio.timeout(settings["timeout_s"]):
-                self.project = workflow.begin(self.case["brief"], settings["provider"], destination=destination)
-                result = await workflow.resume(self.project, emit=lambda _: None, observe=self.event)
+                self.project = workflow.begin(self.case["brief"], settings["provider"], destination=destination, backend=backend)
+                result = await workflow.resume(self.project, emit=lambda _: None, observe=self.event, backend=backend)
                 status = "review" if result.status == "review" and result.candidate else "error"
                 self.finish(status, result)
         except (TimeoutError, providers.ProviderTimeout):
@@ -182,7 +189,7 @@ def summarize(records):
                 controller_outcomes=dict(Counter(a["controller"] for a in last)))
 
 
-async def run(case, folder, provider, trials, seconds):
+async def run(case, folder, provider, trials, seconds, *, backend_factory=None):
     settings = protocol(case, provider, trials, seconds)
     folder.mkdir(parents=True, exist_ok=False)
     ledger = folder / "trials.jsonl"
@@ -193,7 +200,8 @@ async def run(case, folder, provider, trials, seconds):
 
         write(settings)
         for number in range(1, trials + 1):
-            await Trial(number, case, write).run(folder / f"trial-{number:03}", settings)
+            backend = backend_factory(number) if backend_factory else providers
+            await Trial(number, case, write).run(folder / f"trial-{number:03}", settings, backend)
     return report(ledger)
 
 

@@ -1,0 +1,7 @@
+{"type": "protocol", "format_version": 1, "case_sha256": "a39c442e2c3d472491708b5ae0e1b97d2b633324c64220840c4d46d2463fe506", "trials": 3, "timeout_s": 120, "repair_limit": 2, "provider": "on_device", "tools": ["generation", "recipe", "local_build"], "mango": "0.3.0", "system": "Darwin", "machine": "arm64", "python": "3.12.8"}
+{"type": "attempt", "trial": 1, "attempt": 1, "status": "review", "elapsed_ms": 19071, "build_ms": 10732, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "001", "candidate": "001-5a5575a4412f"}
+{"type": "trial", "trial": 1, "status": "review", "calls": 1, "repairs": 0, "elapsed_ms": 19076}
+{"type": "attempt", "trial": 2, "attempt": 1, "status": "review", "elapsed_ms": 20065, "build_ms": 14467, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "001", "candidate": "001-d12d926b168a"}
+{"type": "trial", "trial": 2, "status": "review", "calls": 1, "repairs": 0, "elapsed_ms": 20068}
+{"type": "attempt", "trial": 3, "attempt": 1, "status": "review", "elapsed_ms": 21566, "build_ms": 14786, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "001", "candidate": "001-9baebbe4b98b"}
+{"type": "trial", "trial": 3, "status": "review", "calls": 1, "repairs": 0, "elapsed_ms": 21571}

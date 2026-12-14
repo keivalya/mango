@@ -1,0 +1,11 @@
+{"type": "protocol", "format_version": 1, "case_sha256": "e35a5f207630c7ef26790a86b19438db672d32947667a3f747d6c2c34b583d0c", "trials": 3, "timeout_s": 120, "repair_limit": 2, "provider": "on_device", "tools": ["generation", "recipe", "local_build"], "mango": "0.3.0", "system": "Darwin", "machine": "arm64", "python": "3.12.8"}
+{"type": "attempt", "trial": 1, "attempt": 1, "status": "build_failed", "elapsed_ms": 10231, "build_ms": 10226, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R1"], "run": "001"}
+{"type": "attempt", "trial": 1, "attempt": 2, "status": "build_failed", "elapsed_ms": 15477, "build_ms": 8006, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R1"], "run": "002"}
+{"type": "attempt", "trial": 1, "attempt": 3, "status": "review", "elapsed_ms": 26306, "build_ms": 10171, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "003", "candidate": "003-9d65389d6bf1"}
+{"type": "trial", "trial": 1, "status": "review", "calls": 3, "repairs": 2, "elapsed_ms": 52125}
+{"type": "attempt", "trial": 2, "attempt": 1, "status": "build_failed", "elapsed_ms": 15874, "build_ms": 15869, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R2", "R5"], "run": "001"}
+{"type": "attempt", "trial": 2, "attempt": 2, "status": "build_failed", "elapsed_ms": 19517, "build_ms": 10989, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R2", "R5"], "run": "002"}
+{"type": "attempt", "trial": 2, "attempt": 3, "status": "build_failed", "elapsed_ms": 24939, "build_ms": 15321, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R2", "R5"], "run": "003"}
+{"type": "trial", "trial": 2, "status": "exhausted", "calls": 3, "repairs": 2, "elapsed_ms": 60405}
+{"type": "attempt", "trial": 3, "attempt": 1, "status": "review", "elapsed_ms": 12110, "build_ms": 12100, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "001", "candidate": "001-8d3c3b091311"}
+{"type": "trial", "trial": 3, "status": "review", "calls": 1, "repairs": 0, "elapsed_ms": 12120}

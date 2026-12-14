@@ -1,0 +1,98 @@
+{
+  "summary": {
+    "planned": 3,
+    "completed": 3,
+    "remaining": 0,
+    "outcomes": {
+      "review": 2,
+      "exhausted": 1
+    },
+    "incomplete_attempts": 0,
+    "frozen_requirements_met": {
+      "success": 2,
+      "total": 3
+    },
+    "attempt_outcomes": {
+      "build_failed": 5,
+      "review": 2
+    },
+    "first_pass": {
+      "success": 1,
+      "total": 3
+    },
+    "after_repairs": {
+      "success": 2,
+      "total": 3
+    },
+    "repair_recovery": {
+      "success": 1,
+      "total": 2
+    },
+    "calls": 7,
+    "repairs": 4,
+    "elapsed_ms": 124650,
+    "build_ms": 82682,
+    "unresolved": {
+      "R2": 1,
+      "R5": 1
+    },
+    "unsupported": {},
+    "manual_checks": 0,
+    "missing_bom": 0,
+    "unknown_bom": 0,
+    "controller_failures": 0,
+    "controller_outcomes": {
+      "unavailable": 3
+    }
+  },
+  "measurements": {
+    "1": {
+      "values_mm": {
+        "base_x": 96.0,
+        "base_y": 82.0,
+        "base_z": 8.0,
+        "motor_x": 32.0,
+        "motor_z": 24.0,
+        "platter_x": 72.0,
+        "platter_z": 6.0,
+        "base_fit": 0.0,
+        "drive_fit": 0.0,
+        "rim_height": 38.0
+      },
+      "motion": {
+        "samples": 201,
+        "max_angle_error_deg": 1.4210854715202004e-14,
+        "max_rim_error_mm": 6.423947005265998e-07
+      }
+    },
+    "3": {
+      "values_mm": {
+        "base_x": 96.0,
+        "base_y": 82.0,
+        "base_z": 8.0,
+        "motor_x": 32.0,
+        "motor_z": 24.0,
+        "platter_x": 72.0,
+        "platter_z": 6.0,
+        "base_fit": 0.0,
+        "drive_fit": 0.0,
+        "rim_height": 38.0
+      }
+    }
+  },
+  "case_sha256": "e35a5f207630c7ef26790a86b19438db672d32947667a3f747d6c2c34b583d0c",
+  "false_passes": [
+    {
+      "trial": 3,
+      "issues": [
+        "sample 1: expected 0.6 degrees, got -0.6, rim error 0.753968 mm"
+      ]
+    }
+  ],
+  "unverified": [],
+  "blockers": [
+    "case was not reserved as a holdout before generation",
+    "one or more trials did not reach review",
+    "review outcomes failed independent checks"
+  ]
+}

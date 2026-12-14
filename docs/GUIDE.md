@@ -379,3 +379,6 @@ python tools/qualify.py --wheel DIST/MANGO.whl \
 ```
 
 A review that contradicts the frozen case appears under `false_passes`. Missing or changed candidates appear under `unverified`. Both block qualification. Earlier ledgers without candidate IDs remain readable for accounting. They cannot establish release readiness. The checker trusts the provenance of local trial and host reports. Keep original reports from each machine.
+
+
+For the [on-device turntable benchmark](../benchmarks/README.md), use the local Swift adapter and include the separate fault study with `--interventions FOLDER`. A successful baseline alone cannot clear this release check.
