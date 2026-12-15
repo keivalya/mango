@@ -1,0 +1,111 @@
+{
+  "summary": {
+    "planned": 3,
+    "completed": 3,
+    "remaining": 0,
+    "outcomes": {
+      "review": 3
+    },
+    "incomplete_attempts": 0,
+    "frozen_requirements_met": {
+      "success": 3,
+      "total": 3
+    },
+    "attempt_outcomes": {
+      "build_failed": 3,
+      "review": 3
+    },
+    "first_pass": {
+      "success": 0,
+      "total": 3
+    },
+    "after_repairs": {
+      "success": 3,
+      "total": 3
+    },
+    "repair_recovery": {
+      "success": 3,
+      "total": 3
+    },
+    "calls": 6,
+    "repairs": 3,
+    "elapsed_ms": 27730,
+    "build_ms": 22692,
+    "unresolved": {},
+    "unsupported": {},
+    "manual_checks": 0,
+    "missing_bom": 0,
+    "unknown_bom": 0,
+    "controller_failures": 0,
+    "controller_outcomes": {
+      "unavailable": 3
+    }
+  },
+  "measurements": {
+    "1": {
+      "values_mm": {
+        "base_x": 96.0,
+        "base_y": 82.0,
+        "base_z": 8.0,
+        "motor_x": 32.0,
+        "motor_z": 24.0,
+        "platter_x": 72.0,
+        "platter_z": 6.0,
+        "base_fit": 0.0,
+        "drive_fit": 0.0,
+        "rim_height": 38.0
+      },
+      "motion": {
+        "samples": 201,
+        "max_angle_error_deg": 1.4210854715202004e-14,
+        "max_rim_error_mm": 6.423947005265998e-07
+      }
+    },
+    "2": {
+      "values_mm": {
+        "base_x": 96.0,
+        "base_y": 82.0,
+        "base_z": 8.0,
+        "motor_x": 32.0,
+        "motor_z": 24.0,
+        "platter_x": 72.0,
+        "platter_z": 6.0,
+        "base_fit": 0.0,
+        "drive_fit": 0.0,
+        "rim_height": 38.0
+      },
+      "motion": {
+        "samples": 201,
+        "max_angle_error_deg": 1.4210854715202004e-14,
+        "max_rim_error_mm": 6.423947005265998e-07
+      }
+    },
+    "3": {
+      "values_mm": {
+        "base_x": 96.0,
+        "base_y": 82.0,
+        "base_z": 8.0,
+        "motor_x": 32.0,
+        "motor_z": 24.0,
+        "platter_x": 72.0,
+        "platter_z": 6.0,
+        "base_fit": 0.0,
+        "drive_fit": 0.0,
+        "rim_height": 38.0
+      },
+      "motion": {
+        "samples": 201,
+        "max_angle_error_deg": 1.4210854715202004e-14,
+        "max_rim_error_mm": 6.423947005265998e-07
+      }
+    }
+  },
+  "case_sha256": "e35a5f207630c7ef26790a86b19438db672d32947667a3f747d6c2c34b583d0c",
+  "false_passes": [],
+  "unverified": [],
+  "blockers": [],
+  "verified_recovery": {
+    "success": 3,
+    "total": 3
+  }
+}

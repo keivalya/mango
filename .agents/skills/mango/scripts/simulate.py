@@ -394,6 +394,42 @@ def check_corners(replay, tool, target):
     return passed, max(worst["error_mm"], closure), detail, metrics
 
 
+def check_rotation(replay):
+    """Unwrapped joint displacement from zero, at constant speed over the whole replay."""
+    target = replay.spec["rotation"]
+    joint = target["joint"]
+    angle, duration = target["degrees"], target["duration_s"]
+    parts = [replay.spec["joints"][joint]["child"]]
+    first = None
+    worst = 0.0
+    # Both curves are piecewise linear. Include all command boundaries and any
+    # requested finish inside a longer segment, even with coarse trace sampling.
+    for segment in replay.segments:
+        times = segment.times
+        if segment.start < duration < segment.end:
+            times = sorted([*times, duration])
+        for t in times:
+            observed = math.degrees(segment.angles[joint] + segment.rates.get(joint, 0) * (t - segment.start))
+            expected = angle * min(t / duration, 1)
+            error = abs(observed - expected)
+            worst = max(worst, error)
+            if first is None and error > target["tolerance_deg"] + 1e-10:
+                first = (t, observed, expected, "deg", "rotation_angle")
+    final = math.degrees(replay.angles(replay.segments[-1], replay.end)[joint])
+    if abs(replay.end - duration) > EXACT and (first is None or min(duration, replay.end) <= first[0]):
+        first = (min(duration, replay.end), replay.end, duration, "s", "rotation_duration")
+    metrics = {"joint": joint, "angle_deg": final, "duration_s": replay.end, "max_error_deg": worst,
+               "failed_at_s": None, "failure": None}
+    detail = (f"{joint} turned {final:g}° in {replay.end:g} s. "
+              f"Requested {angle:g}° in {duration:g} s at constant speed.")
+    if first:
+        at, actual, wanted, unit, measure = first
+        metrics["failed_at_s"] = at
+        metrics["failure"] = failure(replay, at, parts, actual, wanted, unit, measure, joint=joint)
+        detail += f" At {at:g} s, expected {wanted:g} {unit}, got {actual:g} {unit}."
+    return first is None, final, detail, metrics
+
+
 def check_limits(replay):
     """Joint angles stay within their limits. Angles change linearly, so the extremes are exact."""
     joints = replay.spec["joints"]
@@ -658,7 +694,7 @@ def simulate(plan, parts, timestep=TIMESTEP):
         row = {"id": f"motion_{key}", "status": "pass" if passed else "fail"}
         if requirement:
             row["requirement"] = requirement
-        row.update(value=value, unit="deg" if key == "limits" else "mm", detail=detail)
+        row.update(value=value, unit="deg" if key in ("limits", "rotation") else "mm", detail=detail)
         rows.append(row)
         metrics[row["id"]] = data
 
@@ -666,6 +702,8 @@ def simulate(plan, parts, timestep=TIMESTEP):
     if target:
         add("path", check_path(replay, tool, target), target["requirement"])
         add("corners", check_corners(replay, tool, target), target["requirement"])
+    if spec["rotation"]:
+        add("rotation", check_rotation(replay), spec["rotation"]["requirement"])
     if any(spec["joints"][key]["limits"] for key in replay.revolute):
         add("limits", check_limits(replay))
     for key, obstacle in spec["obstacles"].items():

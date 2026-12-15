@@ -360,6 +360,11 @@ def criteria(plan):
     # Each key is absent when unused, so criteria saved by earlier versions still compare equal.
     if spec.get("target") is not None:
         frozen["motion_target"] = spec["target"]
+    if spec.get("rotation") is not None:
+        target = spec["rotation"]
+        joint = schema.motion(plan)["joints"][target["joint"]]
+        frozen["motion_rotation"] = dict(target, axis=list(joint["axis"]), child=joint["child"],
+                                         parent=joint["parent"])
     if spec.get("obstacles") is not None:  # A repair may not move or remove what the robot must avoid
         frozen["motion_obstacles"] = spec["obstacles"]
     return frozen

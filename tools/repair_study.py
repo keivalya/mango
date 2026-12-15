@@ -30,8 +30,8 @@ def inject(proposal, fault):
 
 
 class SeededModel(local_holdout.LocalModel):
-    def __init__(self, executable, case, log, seed):
-        super().__init__(executable, case, log)
+    def __init__(self, executable, case, log, project, rotation, seed):
+        super().__init__(executable, case, log, project, rotation)
         self.seed = seed
 
     async def generate(self, provider, prompt, *, model=None):
@@ -39,7 +39,7 @@ class SeededModel(local_holdout.LocalModel):
             return await super().generate(provider, prompt, model=model)
         self.previous = self.seed
         self.log.write_text(json.dumps(self.seed) + "\n", encoding="utf-8")
-        return json.dumps(local_holdout.compile_stack(self.seed, self.case))
+        return json.dumps(local_holdout.compile_stack(self.seed, self.case, rotation=self.rotation))
 
 
 def main():
@@ -48,7 +48,7 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    original = json.loads(args.case.read_bytes())
+    original, rotation = local_holdout.load_inputs(args.case)
     audit = qualify.holdout(original, args.baseline / "trials.jsonl")
     if audit["blockers"] or audit["summary"]["first_pass"]["success"] != len(FAULTS):
         parser.error("Expected three clean first-pass reference trials")
@@ -59,10 +59,11 @@ def main():
         subprocess.run(["swiftc", "-parse-as-library", Path(__file__).with_name("LocalDesign.swift"),
                         "-o", executable], check=True)
 
-        def backend(number):
+        def backend(number, project):
             filename = f"proposals-{number:03}.jsonl"
             seed = json.loads((args.baseline / filename).read_bytes())
-            return SeededModel(executable, case, args.output / filename, inject(seed, FAULTS[number-1]))
+            return SeededModel(executable, case, args.output / filename, project, rotation,
+                               inject(seed, FAULTS[number - 1]))
 
         asyncio.run(trials.run(case, args.output, "on_device", len(FAULTS), case["protocol"]["timeout_s"],
                                backend_factory=backend))

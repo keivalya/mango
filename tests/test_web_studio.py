@@ -463,6 +463,38 @@ class MotionTests(unittest.TestCase):
         )
         self.assertAlmostEqual(mark["failure"]["sample"]["hinge_deg"], 95)
 
+    def test_rotation_diagnosis_marks_the_first_wrong_sample(self):
+        plan = flag()
+        plan["motion"]["rotation"] = dict(requirement="R1", joint="hinge", degrees=-90,
+                                            duration_s=1, tolerance_deg=0.001)
+        mark, = self.motion(recorded(plan))["marks"]
+        self.assertEqual((mark["check"], mark["at_s"], mark["first"]), ("motion_rotation", 0.01, True))
+        failure = mark["failure"]
+        self.assertEqual((failure["measure"], failure["parts"]), ("rotation_angle", ["flag"]))
+        self.assertEqual((failure["observed"], failure["limit"]), (0.9, -0.9))
+
+    def test_rotation_archive_recomputes_the_check_even_if_trace_is_consistent(self):
+        from types import SimpleNamespace
+        from mango import archive_replay, replay_diff
+
+        plan = flag()
+        target = dict(requirement="R1", joint="hinge", degrees=90, duration_s=1, tolerance_deg=0.001)
+        plan["motion"]["rotation"] = target
+        files = recorded(plan)
+        record = json.loads(files["simulation.json"])
+        bundle = SimpleNamespace(json=lambda _: record, read=files.__getitem__,
+                                 hashes={name: sha(data) for name, data in files.items()})
+        self.assertEqual(archive_replay._motion(bundle, plan)["status"], "matched")
+        record["metrics"]["motion_rotation"]["angle_deg"] = 45
+        with self.assertRaises(replay_diff.Mismatch):
+            archive_replay._motion(bundle, plan)
+        target["degrees"] = -90
+        files.update(recorded(plan))
+        record = json.loads(files["simulation.json"])
+        bundle.hashes = {name: sha(data) for name, data in files.items()}
+        with self.assertRaisesRegex(ValueError, "misses the requested rotation"):
+            archive_replay._motion(bundle, plan)
+
     def test_obstacles_are_served_for_drawing(self):
         plan = doodle()
         plan["format_version"] = 3

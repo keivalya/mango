@@ -38,6 +38,12 @@ struct Assembly: Codable {
     var guide: String
 }
 
+@Generable
+struct Correction: Codable {
+    @Guide(description: "New numeric field value satisfying the specified limits, including its sign")
+    var value: Double
+}
+
 @main
 struct LocalDesign {
     static func main() async {
@@ -45,6 +51,21 @@ struct LocalDesign {
             exit(2)
         }
         let input = FileHandle.standardInput.readDataToEndOfFile()
+        if CommandLine.arguments.contains("--correct") {
+            let session = LanguageModelSession(instructions: """
+                Correct the single field identified by the failed check. Read its required value from the brief.
+                The measured value failed. Return the replacement value inside the given bounds.
+                For rotation, positive degrees mean counterclockwise viewed from above. Preserve the requested sign.
+                """)
+            do {
+                let answer = try await session.respond(to: String(decoding: input, as: UTF8.self),
+                                                       generating: Correction.self)
+                FileHandle.standardOutput.write(try JSONEncoder().encode(answer.content))
+            } catch {
+                exit(1)
+            }
+            return
+        }
         let session = LanguageModelSession(instructions: """
             Design the requested rotary assembly as a vertical stack of solids in millimetres.
             Preserve all dimensions and identifiers. Do not include external items.

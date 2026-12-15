@@ -35,6 +35,8 @@ MEASURES = {
     "corner_error": ("motion_corners", "mm"),
     "closure": ("motion_corners", "mm"),
     "joint_angle": ("motion_limits", "deg"),
+    "rotation_angle": ("motion_rotation", "deg"),
+    "rotation_duration": ("motion_rotation", "s"),
     "gap": ("motion_clear_", "mm"),
 }
 
@@ -175,9 +177,11 @@ def failure(key, data, at, spec, names, parts):
         count = len(spec["target"]["path"]) if spec["target"] else 0
         require(isinstance(corner, int) and not isinstance(corner, bool) and 1 <= corner <= count, unsupported)
         subject["corner"] = corner
-    elif data["measure"] == "joint_angle":
+    elif measure in ("joint_angle", "rotation_angle", "rotation_duration"):
         joint = data.get("joint")
         require(isinstance(joint, str) and joint in spec["joints"] and f"{joint}_deg" in names, unsupported)
+        if measure != "joint_angle":
+            require(spec["rotation"] and joint == spec["rotation"]["joint"], unsupported)
         subject["joint"] = joint
     elif data["measure"] == "gap":
         obstacle = data.get("obstacle")

@@ -61,6 +61,11 @@ def evidence(case, snapshot):
                     and checks[spec["id"]].get("requirement") == key for spec in specs
                 ):
                     unresolved.remove(key)
+            rotation = (plan.get("motion") or {}).get("rotation")
+            if rotation and rotation["requirement"] in case["requirements"].keys() - unsupported:
+                verdict = checks.get("motion_rotation", {})
+                if verdict.get("status") != "pass" or verdict.get("requirement") != rotation["requirement"]:
+                    unresolved.add(rotation["requirement"])
             parts = {part["id"] for part in plan["parts"]}
             row["missing_bom"] = len(parts)
             if (run / "BOM.csv").is_file():
@@ -200,8 +205,9 @@ async def run(case, folder, provider, trials, seconds, *, backend_factory=None):
 
         write(settings)
         for number in range(1, trials + 1):
-            backend = backend_factory(number) if backend_factory else providers
-            await Trial(number, case, write).run(folder / f"trial-{number:03}", settings, backend)
+            project = folder / f"trial-{number:03}"
+            backend = backend_factory(number, project) if backend_factory else providers
+            await Trial(number, case, write).run(project, settings, backend)
     return report(ledger)
 
 

@@ -1,0 +1,10 @@
+{"type": "protocol", "format_version": 1, "case_sha256": "e35a5f207630c7ef26790a86b19438db672d32947667a3f747d6c2c34b583d0c", "trials": 3, "timeout_s": 120, "repair_limit": 2, "provider": "on_device", "tools": ["generation", "recipe", "local_build"], "mango": "0.3.0", "system": "Darwin", "machine": "arm64", "python": "3.12.8"}
+{"type": "attempt", "trial": 1, "attempt": 1, "status": "build_failed", "elapsed_ms": 3681, "build_ms": 3678, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R1"], "run": "001"}
+{"type": "attempt", "trial": 1, "attempt": 2, "status": "review", "elapsed_ms": 7381, "build_ms": 3877, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "002", "candidate": "002-5625bd6ecbdf"}
+{"type": "trial", "trial": 1, "status": "review", "calls": 2, "repairs": 1, "elapsed_ms": 11087}
+{"type": "attempt", "trial": 2, "attempt": 1, "status": "build_failed", "elapsed_ms": 3728, "build_ms": 3725, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R2", "R5"], "run": "001"}
+{"type": "attempt", "trial": 2, "attempt": 2, "status": "review", "elapsed_ms": 4626, "build_ms": 3898, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "002", "candidate": "002-5a4aaeedbf07"}
+{"type": "trial", "trial": 2, "status": "review", "calls": 2, "repairs": 1, "elapsed_ms": 8378}
+{"type": "attempt", "trial": 3, "attempt": 1, "status": "build_failed", "elapsed_ms": 3779, "build_ms": 3776, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": ["R5"], "run": "001"}
+{"type": "attempt", "trial": 3, "attempt": 2, "status": "review", "elapsed_ms": 4462, "build_ms": 3738, "unsupported": [], "manual_checks": 0, "missing_bom": 0, "controller": "unavailable", "unresolved": [], "run": "002", "candidate": "002-348cf3d20273"}
+{"type": "trial", "trial": 3, "status": "review", "calls": 2, "repairs": 1, "elapsed_ms": 8265}

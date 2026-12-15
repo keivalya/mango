@@ -20,7 +20,7 @@ EVIDENCE = {
     "missing": "Missing",
     "unknown": "Unclassified",
 }
-SIMULATED = ("motion_path", "motion_corners", "motion_limits", "motion_clear_")
+SIMULATED = ("motion_path", "motion_corners", "motion_limits", "motion_rotation", "motion_clear_")
 MEASURED = ("topology", "interference", "bed_", "motion_")
 TOPICS = {"static_balance": "balance", "motion_energy": "energy", "components": "parts"}
 PREFIXES = (

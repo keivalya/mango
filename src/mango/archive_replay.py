@@ -21,6 +21,14 @@ def _motion(archive, plan):
             or end / step > playback.MAX_SAMPLES or len(spec["commands"]) > playback.MAX_SAMPLES):
         raise ValueError("Motion replay exceeds sample limits")
     model = simulator.Replay(spec, step)
+    if spec["rotation"]:
+        passed, _, detail, metrics = simulator.check_rotation(model)
+        if not passed:
+            raise ValueError(f"Replayed motion misses the requested rotation: {detail}")
+        if record["checks"].get("motion_rotation") != "pass":
+            raise ValueError("Missing passing rotation evidence")
+        replay_diff.record("simulation.json", record["metrics"].get("motion_rotation"),
+                           simulator.rounded(metrics), "$.metrics.motion_rotation")
     generated = simulator.trace(model).encode()
     if generated != trace:
         replay_diff.trace("trace.csv", trace, generated, motion=True)

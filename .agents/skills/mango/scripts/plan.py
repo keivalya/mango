@@ -12,7 +12,7 @@ RESERVED_PARTS = {"assembly", "format_version"}
 MOTION_FORMAT = 2
 OBSTACLE_FORMAT = 3
 MOTION_FIELDS = {
-    "frame", "joints", "actuators", "drive", "contacts", "tool", "commands", "target", "obstacles"
+    "frame", "joints", "actuators", "drive", "contacts", "tool", "commands", "target", "rotation", "obstacles"
 }  # fmt: skip
 FORWARD = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0)}
 UP = (0.0, 0.0, 1.0)
@@ -320,6 +320,20 @@ def motion(plan):
         points = [vector(p, params, f"motion.target.path[{i}]", 2) for i, p in enumerate(path)]
         target = {"requirement": target["requirement"], "tolerance": tolerance, "path": points}
 
+    rotation = spec.get("rotation")
+    if "rotation" in spec:
+        fields = {"requirement", "joint", "degrees", "duration_s", "tolerance_deg"}
+        require(isinstance(rotation, dict) and set(rotation) == fields,
+                "motion.rotation needs requirement, joint, degrees, duration_s and tolerance_deg")
+        require(text(rotation["requirement"]) and rotation["requirement"] in requirements,
+                "motion.rotation needs a requirement ID")
+        require(commands and text(rotation["joint"]) and rotation["joint"] in driven,
+                "motion.rotation needs commands and an actuated revolute joint")
+        # A repair may resize parts or change gearing. Targets must not follow those parameters.
+        require(all(number(rotation[k]) for k in ("degrees", "duration_s", "tolerance_deg"))
+                and rotation["duration_s"] > 0 and 0 < rotation["tolerance_deg"] < abs(rotation["degrees"]),
+                "motion.rotation needs a signed angle, positive duration and smaller positive tolerance")
+
     obstacles = {}
     for obstacle in records(spec, "obstacles") if "obstacles" in spec else []:
         obstacles[obstacle["id"]] = resolve_obstacle(obstacle, params, requirements)
@@ -334,6 +348,7 @@ def motion(plan):
         "tool": tool,
         "commands": commands,
         "target": target,
+        "rotation": rotation,
         "obstacles": obstacles,
     }
 

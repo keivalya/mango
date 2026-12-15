@@ -859,13 +859,13 @@ function moment(m) {
   return m.label;
 }
 // The same instant as a recorded mark. Both come from simulation.json, so they agree exactly.
-const limit = (n, unit) => (unit === "deg" ? n + "°" : n + " mm");
+const limit = (n, unit) => n + (unit === "deg" ? "°" : unit === "s" ? " s" : " mm");
 /** A value beside its limit, with enough decimals to show which side of it the value lies. @param {Failure} f */
 function reading(f) {
   const digits = f.unit === "deg" ? 1 : 3;
   const close = Math.abs(f.observed - f.limit) < 0.5 * 10 ** -digits && f.observed !== f.limit;
   const text = f.observed.toFixed(close ? 6 : digits).replace(/0+$/, "").replace(/\.$/, "");
-  return text + (f.unit === "deg" ? "°" : " mm");
+  return limit(text, f.unit);
 }
 /** What a check measured at its first failure, in words. @param {Failure} f */
 function measured(f) {
@@ -876,6 +876,11 @@ function measured(f) {
   if (f.measure === "corner_error")
     return `${who} misses corner ${f.corner}. At its closest it is ${value} away, beyond the ${bound} limit.`;
   if (f.measure === "closure") return `${who} ends ${value} from the last point, beyond the ${bound} limit.`;
+  if (f.measure === "rotation_angle") {
+    if (f.observed * f.limit < 0) return `${who} is turning the wrong way.`;
+    return `${who} turned ${value}. It should have reached ${bound} by now.`;
+  }
+  if (f.measure === "rotation_duration") return `${who} took ${value} to turn. The requested time was ${bound}.`;
   if (f.measure === "joint_angle") return `${human(f.joint)} reaches ${value}, its limit, moving ${who}.`;
   if (f.measure === "gap" && f.limit === 0) return `${who} touches obstacle ${human(f.obstacle)}.`;
   return `${who} comes within ${value} of obstacle ${human(f.obstacle)}, inside the ${bound} clearance.`;
@@ -892,6 +897,10 @@ function proposal(check, f, row) {
     if (f.measure === "path_error") return `Keep ${who} within ${bound} of the requested path.`;
     if (f.measure === "corner_error") return `Make ${who} pass within ${bound} of corner ${f.corner}.`;
     if (f.measure === "closure") return `Make ${who} finish within ${bound} of the last point.`;
+    if (f.measure === "rotation_duration") return `Make ${who} finish the turn in ${bound}.`;
+    if (f.measure === "rotation_angle") return f.observed * f.limit < 0
+      ? `Reverse the direction of ${who} and keep the requested speed.`
+      : `Keep ${who} turning at the requested constant speed.`;
     if (f.measure === "joint_angle") return `Keep ${human(f.joint)} within its ${bound} limit.`;
     return f.limit ? `Keep ${who} at least ${bound} from obstacle ${human(f.obstacle)}.`
       : `Keep ${who} clear of obstacle ${human(f.obstacle)}.`;

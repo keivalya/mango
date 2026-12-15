@@ -419,5 +419,59 @@ class RecordTests(unittest.TestCase):
         self.assertTrue(all(row["requirement"] == "R4" for row in simulate.simulate(plan, {}).rows))
 
 
+class RotationGoalTests(unittest.TestCase):
+    def setUp(self):
+        self.plan = flag_plan(obstacle=False)
+        self.motion = self.plan["motion"]
+        self.motion["joints"][0].pop("limits_deg")
+        self.target = dict(joint="hinge", requirement="R1", degrees=90, duration_s=1, tolerance_deg=0.001)
+        self.motion["rotation"] = self.target
+
+    def simulate(self):
+        validate(self.plan)
+        return simulate.simulate(self.plan, {}, timestep=2)
+
+    def test_signed_angle_and_speed_are_independent_of_endpoint(self):
+        self.assertEqual(rows(self.simulate())["motion_rotation"]["status"], "pass")
+        for counts in (-90, 450, 0):
+            self.motion["commands"][0]["counts"]["servo"] = counts
+            self.assertEqual(rows(self.simulate())["motion_rotation"]["status"], "fail")
+        self.motion["commands"] = [{"start_s": 0.5, "duration_s": 0.5, "counts": {"servo": 90}}]
+        result = self.simulate()
+        self.assertEqual(rows(result)["motion_rotation"]["status"], "fail")
+        self.assertEqual(result.metrics["motion_rotation"]["max_error_deg"], 45)
+        self.assertAlmostEqual(result.metrics["motion_rotation"]["angle_deg"], 90)
+
+    def test_duration_and_reversed_encoder(self):
+        self.motion["commands"].append(dict(start_s=1, duration_s=1, counts={"servo": 0}))
+        metrics = self.simulate().metrics["motion_rotation"]
+        self.assertEqual(metrics["failure"]["measure"], "rotation_duration")
+        self.assertEqual(metrics["failed_at_s"], 1)
+        self.motion["commands"].pop()
+        self.motion["actuators"][0]["direction"] = -1
+        self.assertEqual(rows(self.simulate())["motion_rotation"]["status"], "fail")
+        self.target["degrees"] = -90
+        self.assertEqual(rows(self.simulate())["motion_rotation"]["status"], "pass")
+
+    def test_repair_can_change_counts_but_not_axis_or_target(self):
+        from mango import workflow
+
+        before = workflow.criteria(self.plan)
+        self.motion["commands"][0]["counts"]["servo"] = -90
+        self.assertEqual(workflow.criteria(self.plan), before)
+        self.motion["joints"][0]["axis"] = [0, -1, 0]
+        self.assertNotEqual(workflow.criteria(self.plan), before)
+        self.motion["joints"][0]["axis"] = [0, 1, 0]
+        self.target["degrees"] = -90
+        self.assertNotEqual(workflow.criteria(self.plan), before)
+
+    def test_invalid_rotation_never_silently_skips(self):
+        for change in (dict(joint="missing"), dict(degrees="$distance"), dict(duration_s=0),
+                       dict(degrees=False), dict(tolerance_deg=90), dict(requirement="missing")):
+            self.motion["rotation"] = {**self.target, **change}
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "motion.rotation"):
+                validate(self.plan)
+
+
 if __name__ == "__main__":
     unittest.main()

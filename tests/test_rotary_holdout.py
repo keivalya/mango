@@ -68,3 +68,39 @@ class RotaryTests(unittest.TestCase):
                 self.assertIn("not every injected fault triggered repair", report["blockers"])
             with self.assertRaisesRegex(ValueError, "differs"):
                 qualify.interventions(dict(self.case, brief="Other brief"), folder)
+
+
+class TargetedRepairTests(unittest.TestCase):
+    def setUp(self):
+        self.case, self.rotation = local_holdout.load_inputs(CASE)
+        self.proposal = dict(driver="motor", rotor="platter", guide="fixture", degrees=120, seconds=2,
+                             bodies=[dict(id=key, profile=shape, width=x, depth=y, height=z,
+                                          material="metal", process="machine")
+                                     for key, shape, x, y, z in (("base", "box", 96, 82, 8),
+                                                                ("motor", "cylinder", 32, 32, 27),
+                                                                ("platter", "cylinder", 72, 72, 6))])
+
+    def test_part_height_takes_priority_over_assembly_height(self):
+        from tools import stack_repair
+
+        failed = [dict(id="rim_height", status="fail", value=41), dict(id="motor_z", status="fail", value=27)]
+        edit = stack_repair.correction(self.proposal, self.case["checks"], failed, self.rotation)
+        self.assertEqual((edit["part"], edit["field"], edit["measured"]), ("motor", "height", 27))
+        self.assertEqual((edit["minimum"], edit["maximum"]), (23.99, 24.01))
+        corrected = stack_repair.apply(self.proposal, edit, 24)
+        geometry = local_holdout.compile_stack(corrected, self.case, rotation=self.rotation)["geometry"]
+        self.assertEqual(geometry["platter"]["steps"][0]["at"], [0, 0, 35])
+        self.assertEqual(self.proposal["bodies"][1]["height"], 27)
+        self.assertEqual(corrected["bodies"][2], self.proposal["bodies"][2])
+        # Even an unsuccessful proposal must be measured honestly at the next build.
+        self.assertEqual(stack_repair.apply(self.proposal, edit, 26)["bodies"][1]["height"], 26)
+
+    def test_motion_correction_only_updates_the_requested_field(self):
+        from tools import stack_repair
+
+        for field, wrong in (("degrees", -120), ("seconds", 3)):
+            proposal = {**self.proposal, field: wrong}
+            edit = stack_repair.correction(proposal, self.case["checks"],
+                                           [dict(id="motion_rotation", status="fail")], self.rotation)
+            self.assertEqual(edit["field"], field)
+            self.assertEqual(stack_repair.apply(proposal, edit, self.proposal[field]), self.proposal)

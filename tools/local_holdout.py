@@ -6,15 +6,28 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from mango import providers
+from mango import providers, runner
 
 if __package__:
-    from . import trials
+    from . import stack_repair, trials
 else:
+    import stack_repair
     import trials
 
 
-def compile_stack(proposal, case):
+def load_inputs(path):
+    """Keep the public design targets separate from the independent scoring oracle."""
+    case = json.loads(path.read_bytes())
+    digest = trials.case_digest(case)
+    if digest != path.with_suffix(".sha256").read_text().strip():
+        raise ValueError("Case digest changed")
+    contract = json.loads(path.with_suffix(".rotation.json").read_bytes())
+    if contract["case_sha256"] != digest:
+        raise ValueError("Rotation request belongs to a different brief")
+    return case, contract["rotation"]
+
+
+def compile_stack(proposal, case, *, rotation=None):
     """Resolve the model's ordered solids into absolute positions, without adjusting dimensions."""
     geometry, parts, features = {}, [], []
     z = 0
@@ -47,6 +60,8 @@ def compile_stack(proposal, case):
         commands=[dict(start_s=0, duration_s=proposal["seconds"], counts={"drive": proposal["degrees"]})],
         tool=dict(part=rotor, at=[top["radius"], 0, bottom + top["height"]]),
     )
+    if rotation is not None:
+        motion["rotation"] = rotation
     plan = dict(format_version=3, name="Rotary assembly", parameters={}, parts=parts, features=features,
                 assumptions=["Ideal rotation with a 360 count virtual encoder."],
                 interfaces=["Vertical stack with coaxial mating faces."], motion=motion,
@@ -57,8 +72,9 @@ def compile_stack(proposal, case):
 class LocalModel:
     PROVIDERS = {"on_device": "On-device rotary design"}
 
-    def __init__(self, executable, case, log):
+    def __init__(self, executable, case, log, project, rotation):
         self.executable, self.case, self.log = executable, case, log
+        self.project, self.rotation = project, rotation
         self.previous, self.problem = None, ""
 
     def installed(self):
@@ -67,10 +83,18 @@ class LocalModel:
     async def generate(self, provider, prompt, *, model=None):
         names = sorted({s["part"] for s in self.case["checks"] if s.get("part") not in (None, "assembly")})
         request = {"brief": self.case["brief"], "names": names}
+        edit = None
         if self.previous is not None:
-            request.update(previous=self.previous, problem=self.problem or prompt.rsplit("REPAIR DIAGNOSTIC\n", 1)[-1])
+            if not self.problem:
+                run = runner.snapshot(self.project)
+                if run.status == "failed":
+                    edit = stack_repair.correction(self.previous, self.case["checks"], run.checks, self.rotation)
+            if edit:
+                request = {"brief": self.case["brief"], "correction": edit}
+            else:
+                request.update(previous=self.previous, problem=self.problem or prompt.rsplit("REPAIR DIAGNOSTIC\n", 1)[-1])
         child = await asyncio.create_subprocess_exec(
-            self.executable, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            self.executable, *(["--correct"] if edit else []), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
         try:
             output, _ = await child.communicate(json.dumps(request).encode())
@@ -80,12 +104,17 @@ class LocalModel:
             raise
         if child.returncode:
             raise RuntimeError("On-device generation unavailable")
-        self.previous = json.loads(output)
+        answer = json.loads(output)
+        try:
+            self.previous = stack_repair.apply(self.previous, edit, answer["value"]) if edit else answer
+        except ValueError as exc:
+            self.problem = str(exc)
+            return "{}"
         with self.log.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(self.previous) + "\n")
         self.problem = ""
         try:
-            return json.dumps(compile_stack(self.previous, self.case))
+            return json.dumps(compile_stack(self.previous, self.case, rotation=self.rotation))
         except ValueError as exc:
             self.problem = str(exc)
             return "{}"  # Use the normal invalid-plan repair path.
@@ -96,9 +125,7 @@ def main():
     parser.add_argument("case", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    case = json.loads(args.case.read_bytes())
-    if trials.case_digest(case) != args.case.with_suffix(".sha256").read_text().strip():
-        parser.error("Case digest changed")
+    case, rotation = load_inputs(args.case)
     config = case["protocol"]
     if config["provider"] != "on_device" or case["oracle"]["kind"] != "vertical_rotary_stack":
         parser.error("Expected a local rotary assembly case")
@@ -108,7 +135,8 @@ def main():
                         "-o", executable], check=True)
         summary = asyncio.run(trials.run(
             case, args.output, config["provider"], config["trials"], config["timeout_s"],
-            backend_factory=lambda n: LocalModel(executable, case, args.output / f"proposals-{n:03}.jsonl")))
+            backend_factory=lambda n, project: LocalModel(
+                executable, case, args.output / f"proposals-{n:03}.jsonl", project, rotation)))
         print(json.dumps(summary, indent=2))
 
 
