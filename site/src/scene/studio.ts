@@ -1,41 +1,43 @@
-// A small photographic studio rendered once into an environment map: a large warm softbox
-// upper left, a broad dim fill to the right, a narrow strip light behind for the rim, and a
-// warm floor bounce. Reflections in the skin's wax and the brass come from here.
+// A small photographic studio for reflections: a warm porcelain room lit by large rectangular
+// softboxes, prefiltered once into an environment map.
 
 import {
   BackSide,
+  BoxGeometry,
   Color,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
   PMREMGenerator,
   Scene,
-  SphereGeometry,
   type Texture,
   type WebGLRenderer,
 } from "three";
 
-function panel(w: number, h: number, colour: string, power: number, x: number, y: number, z: number): Mesh {
-  const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(colour).multiplyScalar(power) }));
-  m.position.set(x, y, z);
-  m.lookAt(0, 0, 0);
-  return m;
-}
-
 export function studioEnvironment(renderer: WebGLRenderer): Texture {
-  const scene = new Scene();
-  const room = new Mesh(new SphereGeometry(20, 32, 16), new MeshBasicMaterial({ color: new Color("#8a6a4a").multiplyScalar(0.55), side: BackSide }));
-  scene.add(room);
-  scene.add(panel(9, 7, "#fff1dc", 9, -8, 7, 7)); // key softbox
-  scene.add(panel(10, 6, "#ffe2b8", 1.4, 9, 1, 6)); // fill
-  scene.add(panel(1.6, 9, "#fff6ea", 6, 6, 3, -9)); // rim strip
-  scene.add(panel(26, 26, "#ffc66b", 0.35, 0, -9, 0)); // warm floor bounce
-  scene.add(panel(14, 3, "#ffffff", 2.2, 0, 12, 0)); // overhead
+  const room = new Scene();
+  const walls = new Mesh(new BoxGeometry(30, 16, 30), new MeshBasicMaterial({ color: new Color("#a7a49c"), side: BackSide }));
+  walls.position.y = 6;
+  room.add(walls);
+  const floor = new Mesh(new PlaneGeometry(30, 30), new MeshBasicMaterial({ color: new Color("#d8d5cc") }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -1.9;
+  room.add(floor);
+
+  const box = (w: number, h: number, power: number, tint: string, x: number, y: number, z: number) => {
+    const panel = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(tint).multiplyScalar(power) }));
+    panel.position.set(x, y, z);
+    panel.lookAt(0, 0, 0);
+    room.add(panel);
+  };
+  box(7, 4.5, 7, "#fff6ea", 6, 6.5, -7); // key, upper left of the camera
+  box(4, 7, 2.2, "#f4f2ee", -9, 3, -3); // fill, right of the camera
+  box(10, 1.2, 4, "#fff1dc", 2, 4, 10); // rim strip behind
+  box(9, 9, 2.4, "#fbf8f2", 0, 9.5, 0); // overhead
+  box(14, 2, 0.8, "#f7f6f2", -4, 0.6, -12); // a low bounce card in front
+
   const pmrem = new PMREMGenerator(renderer);
-  const texture = pmrem.fromScene(scene, 0.035).texture;
+  const env = pmrem.fromScene(room, 0.03).texture;
   pmrem.dispose();
-  scene.traverse((o) => {
-    if (o instanceof Mesh) { o.geometry.dispose(); (o.material as MeshBasicMaterial).dispose(); }
-  });
-  return texture;
+  return env;
 }
