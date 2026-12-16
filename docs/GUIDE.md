@@ -98,7 +98,9 @@ If another tab changes the design, refresh and review the current version before
 
 In the [local desktop app](DESKTOP.md#open-or-create-a-project-on-macos), choose **New design…** (⌘N) to pick a destination folder and start a design without creating files until you submit. Choose **Review project folder** (⌘O) to inspect a saved model and play recorded motion offline, or select its `plan.json` (⇧⌘O).
 
-Choose **Edit project…** for a design you started in the terminal, or press **⌘E** while reviewing it. If work stopped, select **Resume**. When a provider CLI is missing, signed out or expired, Studio shows one recovery action (**Check again**, **Sign in** or **Sign in again**) while preserving your draft and saved checkpoint. Otherwise, type a change under the model and choose **Update**. Inspect the new run in **Review** before approving it, and choose an export location outside the project folder in the native Save dialog.
+Select the provider name above the prompt to sign in. Finish in the terminal, then choose **Check sign-in** or **Continue** in Mango. You can cancel and come back to the same text. For an unsent first draft, choose **New design…** with the same folder and name. See [Sign in and recover work](DESKTOP.md#sign-in-and-recover-work).
+
+Choose **Edit project…** for an existing design, or press **⌘E** while reviewing it. Choose **Resume** for a saved request or type a change under the model and choose **Update**. Inspect the new run in **Review** before approving it, and choose an export location outside the project folder in the native Save dialog.
 
 To continue in the terminal, use `mango review PROJECT` for a finished design or `mango resume PROJECT` for a paused one. Replace `PROJECT` with the same folder. Closing the app stops active work. Reopening never starts a provider call on its own. Draft text is saved separately on this Mac. Recheck any reference measurements after reopening.
 

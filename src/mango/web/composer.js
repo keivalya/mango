@@ -1,4 +1,4 @@
-import { interruptedRecovery, loginFollowup, providerNotice } from "./account.js";
+import { accountDialog, accountRequest, interruptedRecovery, loginFollowup, providerNotice } from "./account.js";
 import { matchingMeasurements, referenceTool } from "./reference.js";
 import { createBoardChanges } from "./component-changes.js";
 import { createJobs } from "./jobs.js";
@@ -13,8 +13,10 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
     <h1>What should we build?</h1>
     <button type="button" id="undo-board" hidden>Undo</button>
     <button type="button" id="compare-change" hidden>Compare</button>
+    <button type="button" id="provider-account" aria-haspopup="dialog" hidden></button>
     <details><summary>Conversation</summary><ol></ol></details>
     <button type="button" id="target-part" hidden></button>
+    <p id="paused-request" hidden></p>
     <form>
       <textarea rows="2" required maxlength="3000" aria-label="Robot request"
         placeholder="A two-wheel rover that fits in my hand"></textarea>
@@ -30,6 +32,9 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
   const demo = /** @type {HTMLButtonElement} */ (document.getElementById("try-doodle"));
   const shortcut = document.getElementById("compare-change");
   const undo = document.getElementById("undo-board");
+  const providerButton = dock.querySelector("#provider-account");
+  const paused = dock.querySelector("#paused-request");
+  let showAccount;
   const changes = createBoardChanges({
     current, enabled: () => !input.disabled, read, submit: payload => send("jobs", payload),
   });
@@ -172,10 +177,13 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
   let workspace;
   // An incognito desktop window gets a new origin on every open. Only its bound
   // service can persist draft text. Keep at most one save in flight.
-  let savedDraft, savingDraft = false;
-  async function syncDraft() {
-    if (savedDraft === undefined || savingDraft) return;
-    savingDraft = true;
+  let savedDraft, savingDraft;
+  function syncDraft() {
+    if (savedDraft === undefined) return;
+    savingDraft ??= writeDraft().finally(() => { savingDraft = null; });
+    return savingDraft;
+  }
+  async function writeDraft() {
     try {
       while (savedDraft !== input.value) {
         const text = input.value;
@@ -192,8 +200,6 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
         status.textContent = "Draft saved in this window only";
         status.hidden = false;
       }
-    } finally {
-      savingDraft = false;
     }
   }
   function save(name, value) {
@@ -240,12 +246,33 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
   function showProviderNotice() {
     const notice = providerNotice(account);
     providerBlocked = true;
+    providerButton.hidden = true;
     status.textContent = notice.status;
     status.hidden = false;
     submit.textContent = notice.label;
     submit.disabled = false;
     submit.hidden = false;
     action = recheckProvider;
+  }
+
+  function accountSession() {
+    return { token, job: jobs.job, account };
+  }
+
+  function openAccount(initial, ready = () => input.focus(), refresh = recheckProvider) {
+    showAccount ??= accountDialog();
+    showAccount(accountSession(), initial, ready, refresh);
+  }
+
+  function offerAccount(ready, refresh) {
+    if (savedDraft === undefined) return;
+    providerButton.hidden = false;
+    providerButton.textContent = account.available ? account.label : "Set up";
+    providerButton.setAttribute("aria-label", account.available ? account.label + " account" : "Set up provider");
+    providerButton.onclick = () => {
+      const initial = !account.available ? "missing" : account.can_check ? "check" : "unknown";
+      openAccount(initial, ready, refresh);
+    };
   }
 
   async function launchLogin(jobId) {
@@ -269,7 +296,11 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
 
   function display(text, label, handler, editing = false) {
     providerBlocked = false;
-    if (editing) history.open = false;
+    providerButton.hidden = paused.hidden = true;
+    if (editing) {
+      offerAccount();
+      history.open = false;
+    }
     status.textContent = text;
     status.hidden = editing;
     input.hidden = input.disabled = !editing;
@@ -401,11 +432,46 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
     }
   }
 
-  function send(route, payload = {}) {
+  // Keep the prompt or saved request visible during the check. Neither a
+  // confirmed login nor a canceled dialog should start work on its own.
+  async function canSend(ready, refresh) {
+    dock.inert = true;
+    const label = submit.textContent;
+    submit.textContent = "Checking…";
+    let result;
+    try {
+      await syncDraft();
+      result = await accountRequest("check", accountSession());
+    } catch {
+      result = { state: "disconnected" };
+    } finally {
+      dock.inert = false;
+      submit.textContent = label;
+    }
+    if (result.state === "disconnected") {
+      display("Connection lost", "Reconnect", reconnect);
+      return false;
+    }
+    if (result.state === "changed" || result.state === "missing") {
+      reconnect();
+      return false;
+    }
+    if (result.state === "signed_out") {
+      // The inert dock lost focus during the check. Give the native dialog
+      // a return target so Escape goes straight back to the request.
+      (input.hidden ? submit : input).focus();
+      openAccount("signed_out", ready, refresh);
+      return false;
+    }
+    return true;
+  }
+
+  async function send(route, payload = {}) {
     if (route === "jobs" && payload.prompt && !payload.measurements) {
       const matches = matchingMeasurements(measurements, payload.prompt);
       if (matches.length) payload = {...payload, measurements: matches};
     }
+    if (route === "jobs" && payload.prompt && account?.can_check && !await canSend()) return;
     return jobs.submit({ route, token, payload }, {
       sending() {
         setBusy(true);
@@ -487,13 +553,29 @@ export function design({ openRun, current, setBusy, highlight, compare, choose }
     await prepare(data, active);
     if (!active()) return;
     if (update.state === "interrupted") {
+      const resume = async () => {
+        if (account?.needs_provider && account.can_check && !await canSend(ready, reconnect)) return;
+        return send("jobs/" + update.job + "/resume");
+      };
+      const ready = () => {
+        display("Progress saved", "Resume", resume);
+        showPending();
+        submit.focus();
+      };
+      function showPending() {
+        paused.textContent = data.pendingPrompt || "";
+        paused.hidden = !paused.textContent;
+        if (account?.available && account.needs_provider) offerAccount(ready, reconnect);
+      }
       const recovery = interruptedRecovery(account, update.message);
       const handler = {
-        resume: () => send("jobs/" + update.job + "/resume"),
-        login: () => launchLogin(update.job),
+        resume,
+        login: () => savedDraft === undefined ? launchLogin(update.job) : openAccount("login", ready, reconnect),
         recheck: reconnect,
       }[recovery.kind];
-      return display(recovery.status, recovery.label, handler);
+      display(recovery.status, recovery.label, handler);
+      showPending();
+      return;
     }
     correction = data.turns.length ? update.job : null;
     // A failed run can be inspected and corrected like any other.

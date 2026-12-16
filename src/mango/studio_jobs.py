@@ -21,6 +21,8 @@ LIMIT = 1024
 class Transport:
     """HTTP worker threads dispatch to the one loop that owns SQLite and the tasks."""
 
+    desktop = False
+
     def __init__(self, loop, workspace, design, *, project=None):
         self.design = design
         self.loop = loop
@@ -29,6 +31,7 @@ class Transport:
         self.measurement_key = secrets.token_bytes(32)
         self.token = secrets.token_urlsafe(32)
         self.closed = threading.Event()
+        self.account_action = threading.Lock()
         self.resources = ExitStack()
         self.example = None
 
@@ -81,14 +84,35 @@ class Transport:
     def project_state(self):
         return store.session(self.project)
 
-    def login_target(self):
-        """Resolve the project's configured provider for login without switching accounts."""
-        state = self.project_state()
-        preferred = self.design.provider or state.get("provider")
-        info = providers.status(preferred)
+    def login_target(self, expected):
+        """Bind a user action to the same provider and request the window displayed."""
+        if self.jobs.tasks:
+            raise Conflict("A request is running")
+        job = self.jobs.latest_job()
+        info = self._account(self.project_state(), job)
+        if expected and (expected["job"] != job or expected["provider"] != info["provider"]):
+            raise Conflict("Refresh the current project")
         if not info["provider"] or not info["available"] or info["provider"] not in providers.LOGIN_COMMANDS:
             raise Rejection("provider", "Provider unavailable")
         return info["provider"]
+
+    def provider_request(self, route, body):
+        # Older login clients send {}. A status check always names the displayed
+        # session. The server alone selects the executable and its arguments.
+        checking = route == "jobs/provider/check"
+        if (checking or body != {}) and (not isinstance(body, dict) or set(body) != {"job", "provider"}):
+            raise ValueError
+        if not self.account_action.acquire(blocking=False):
+            raise Conflict("Account action in progress")
+        try:
+            selected = self.call(self.login_target, body)
+            if checking:
+                return {"state": providers.sign_in_status(selected)}
+            return providers.launch_login(selected)
+        except providers.ProviderError as exc:
+            raise Rejection("provider", "Provider unavailable") from exc
+        finally:
+            self.account_action.release()
 
     def read(self, route):
         if route == "jobs/session":
@@ -109,6 +133,10 @@ class Transport:
                 account = self._account(state, session["job"])
                 session["provider"] = account["provider"] if account["available"] else None
                 session["account"] = account
+                if self.desktop:
+                    account["can_check"] = account["provider"] in providers.STATUS_COMMANDS
+                    if state.get("phase") == "design":
+                        session["pendingPrompt"] = state.get("request", "")
             elif (state := store.session(self.project)).get("motor"):
                 session["motors"] = drive.choices()
                 if (self.workspace / "boards").is_dir():
@@ -292,15 +320,8 @@ class Transport:
                 record["receipt"] = measurements.inspected(record, self.measurement_key)
                 return handler.reply(json.dumps(record).encode())
             body = json.loads(data.decode("utf-8"))
-            if route == "jobs/provider/login" and self.design:
-                if body != {}:
-                    raise ValueError
-                selected = self.call(self.login_target)
-                try:
-                    launched = providers.launch_login(selected)
-                except providers.ProviderError as exc:
-                    raise Rejection("provider", "Provider unavailable") from exc
-                return handler.reply(json.dumps(launched).encode())
+            if self.design and (route == "jobs/provider/login" or (self.desktop and route == "jobs/provider/check")):
+                return handler.reply(json.dumps(self.provider_request(route, body)).encode())
             if route in {"jobs/approve", "jobs/bundle", "jobs/offline"}:
                 download = route != "jobs/approve"
                 result = studio_release.release(self, body, download=download)

@@ -90,6 +90,8 @@ class ProjectDemo(Doodle):
 
 
 class DesktopTransport(studio_jobs.Transport):
+    desktop = True
+
     def start(self):
         key = hashlib.sha256(os.fsencode(self.project)).hexdigest()[:32]
         self.jobs = Jobs(key, self.project, ":memory:", self.design or ProjectDemo())
@@ -109,6 +111,18 @@ class DesktopTransport(studio_jobs.Transport):
 
     def project_state(self):
         return {} if self._unreserved() else store.session(self.project)
+
+    def _account(self, state, latest_job):
+        info = super()._account(state, latest_job)
+        if self._unreserved() and not self.design.provider and info["available"]:
+            # Keep the provider shown in the composer even if PATH changes
+            # between sign-in and creation.
+            self.design.provider = info["provider"]
+        return info
+
+    def login_target(self, expected):
+        self.refresh()
+        return super().login_target(expected)
 
     def refresh(self):
         """Import an external writer's last saved state. Never run a job on open."""

@@ -82,6 +82,31 @@ print("ignore diagnostic output", file=sys.stderr)
         with self.assertRaisesRegex(RuntimeError, "usage limit"):
             await providers.generate("gemini", "test")
 
+    def test_sign_in_checks_use_only_fixed_commands_and_exit_codes(self):
+        self.assertEqual(providers.sign_in_status("codex"), "missing")
+        for name, arguments in (("codex", ["login", "status"]), ("claude", ["auth", "status"])):
+            for code, expected in ((0, "signed_in"), (1, "signed_out"), (2, "unknown")):
+                with self.subTest(name=name, code=code):
+                    self.command(name, f"""
+import pathlib
+assert sys.argv[1:] == {arguments!r}
+assert not os.listdir() and not sys.stdin.read()
+pathlib.Path({str(self.root / "cwd")!r}).write_text(os.getcwd())
+print("PRIVATE_ACCOUNT")
+print("PRIVATE_TOKEN", file=sys.stderr)
+sys.exit({code})
+""")
+                    self.assertEqual(providers.sign_in_status(name), expected)
+                    self.assertFalse(Path((self.root / "cwd").read_text()).exists())
+        self.command("gemini", "sys.exit(0)")
+        with patch.object(providers.subprocess, "run") as run:
+            for provider in ("gemini", "unrecognized"):
+                self.assertEqual(providers.sign_in_status(provider), "unknown")
+            run.assert_not_called()
+        self.command("codex", "import time; time.sleep(10)")
+        with patch.object(providers, "_STATUS_TIMEOUT", 0.05):
+            self.assertEqual(providers.sign_in_status("codex"), "unknown")
+
     async def test_signed_out_and_expired_states_stay_sanitized(self):
         sentinel = "SENTINEL_SECRET_TOKEN_98765"
         self.command("codex", f"sys.exit('Not logged in: Bearer {sentinel}')")
@@ -104,6 +129,12 @@ print("ignore diagnostic output", file=sys.stderr)
             await providers.generate("gemini", "test")
         self.assertEqual(missing.exception.code, "missing")
         self.assertEqual(missing.exception.provider, "gemini")
+
+        self.command("gemini", f"sys.exit('Please set an Auth method in {sentinel}/settings.json')")
+        with self.assertRaises(providers.ProviderError) as interactive:
+            await providers.generate("gemini", "test")
+        self.assertEqual(interactive.exception.code, "signed_out")
+        self.assertNotIn(sentinel, str(interactive.exception))
 
     def test_status_separates_availability_from_sign_in_and_never_switches_providers(self):
         self.assertEqual(providers.status()["state"], "missing")

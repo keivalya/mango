@@ -18,6 +18,10 @@ LOGIN_COMMANDS = {
     "claude": ["claude", "auth", "login"],
     "gemini": ["gemini"],
 }
+# Only run a documented, non-interactive status command. Gemini handles
+# authentication inside its interactive CLI.
+STATUS_COMMANDS = {"codex": ("login", "status"), "claude": ("auth", "status")}
+_STATUS_TIMEOUT = 5
 PROVIDER_MESSAGES = {
     "missing": "Provider missing",
     "signed_out": "Provider signed out",
@@ -49,6 +53,10 @@ _SIGNED_OUT_MARKERS = (
     b"not signed in",
     b"please log in",
     b"please sign in",
+    b"please set an auth method",
+    b"please set an authentication method",
+    b"please run /login",
+    b"please run /auth",
     b"login required",
     b"sign in required",
     b"authentication required",
@@ -130,6 +138,31 @@ def status(provider: str | None = None, model: str | None = None) -> dict:
     }
 
 
+def sign_in_status(provider: str) -> str:
+    """Check the CLI's exit code on explicit request. Discard all account output."""
+    args = STATUS_COMMANDS.get(provider)
+    if not args:
+        return "unknown"
+    executable = shutil.which(provider)
+    if not executable:
+        return "missing"
+    try:
+        with TemporaryDirectory(prefix="mango-status-") as directory:
+            result = subprocess.run(
+                [os.path.abspath(executable), *args],
+                cwd=directory,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=_STATUS_TIMEOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                check=False,
+            )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return {0: "signed_in", 1: "signed_out"}.get(result.returncode, "unknown")
+
+
 def _open_terminal(command: list[str]) -> bool:
     """Launch a verified provider login command in the user's own terminal."""
     if sys.platform == "darwin":
@@ -168,11 +201,9 @@ def _open_terminal(command: list[str]) -> bool:
         return False
     if os.name == "nt":
         try:
+            # Let the new console supply interactive input and output.
             subprocess.Popen(
                 command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
             )
             return True

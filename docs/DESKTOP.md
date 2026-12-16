@@ -8,7 +8,7 @@ M6.1 selected this architecture on 15 December 2026. On the test Mac, separating
 
 Open **Mango.app** and choose **New design…** (⌘N) to pick a destination for a new project, **Review project folder** (⌘O) to inspect a recorded build offline, **Edit project…** (⌘E) to continue a saved design, or **Review a project file…** (⇧⌘O) to open `plan.json`. Review is read-only. You can inspect a recorded build or failure, orbit the model and play saved motion offline.
 
-**New design…** opens Studio's blank prompt composer without writing to disk until you submit. Canceling the destination picker or closing the window before submitting leaves the chosen folder unwritten. On submission, Mango reserves the folder atomically so two windows cannot claim the same destination. Once created, the folder is an ordinary Mango project that reopens identically in the CLI.
+**New design…** opens a blank prompt. Mango saves draft text separately and leaves the destination untouched until it accepts a request. It reserves the folder atomically so two windows cannot claim the same destination. Once created, the folder is an ordinary Mango project that reopens identically in the CLI.
 
 Choose **Edit project…** to continue a design started in the CLI or Studio. A paused request can open before its first build. The window title shows **Editing**. Click **Resume** to continue the saved step or describe a change below a finished model. Use **Review** to check and approve a version. Mango saves the approved ZIP in the project's `releases` folder.
 
@@ -29,9 +29,21 @@ Canceling a picker or selecting an unsupported project leaves the current projec
 2. **Stop**, quit or switch projects to interrupt a running job. Reopen with **Edit project…** and choose **Resume**, or run `mango resume PROJECT`. Saved replies proceed to publication or CAD without another provider call. A canceled request with no saved reply needs a new call.
 3. Run `mango review PROJECT` to check the current candidate. A stale update is refused. Refresh and check the latest design before retrying an edit.
 
-Prompt changes use the project's provider through its installed CLI and honor its explicit model selection. Availability on PATH is checked live and shown separately from sign-in. When a provider is missing, Studio offers **Check again** while keeping your draft. When a CLI reports a signed-out or expired session, Studio offers **Sign in** or **Sign in again** to launch that provider's own terminal login flow without touching credentials, switching providers or saving account state in project files or browser storage. Reopening saved runs, building a saved reply and verified exports work locally. A repair that requires a new design reply needs a provider.
+### Sign in and recover work
 
-Unsent text is stored under `~/.mango/desktop/drafts/` by project path. A confirmed submission clears the corresponding text. Moving a project changes its draft key. Attachment receipts, selections and live progress events belong to the current session. Reconfirm measurements before submitting a restored draft.
+Select the provider name above the prompt. If you see **Set up**, install the indicated command-line app and choose **Check again**. Mango keeps the project's provider and model selection. Opening a project only checks which apps are installed.
+
+1. Choose **Sign in** or **Sign in again**. Finish in the provider's terminal. If Mango can't open it, run the command shown in the dialog.
+2. Choose **Check sign-in** to return to the draft. Mango uses the local status commands for [Codex](https://developers.openai.com/codex/cli/reference/) and [Claude Code](https://code.claude.com/docs/en/cli-reference), discarding their output. For [Gemini CLI](https://geminicli.com/docs/get-started/authentication/), finish the interactive login and choose **Continue**. A local status check can’t guarantee the next request will succeed.
+3. Review the text, then choose **Create**, **Update** or **Resume**. **Cancel** or Escape closes the Mango dialog. If a terminal opened, cancel the login there separately. Signing in never sends the design by itself.
+
+| Where you stopped | How to return |
+| --- | --- |
+| Before creating the first design | Choose **New design…** and select the same parent folder and name. |
+| While drafting a revision | Choose **Edit project…** and reopen the same folder. |
+| After Mango accepted a request | Reopen with **Edit project…**. Check the saved request above **Resume**. A saved reply can finish building offline. |
+
+Unsent text is stored under `~/.mango/desktop/drafts/` by project path. Moving the project changes its draft key. An accepted prompt moves into project history. Account details stay with the provider. Reconfirm reference measurements after restarting.
 
 ## Build and run from a checkout
 

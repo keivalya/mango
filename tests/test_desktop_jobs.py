@@ -239,6 +239,56 @@ class DesktopAccountRecoveryTests(unittest.TestCase):
         path.chmod(0o700)
         return path
 
+    def test_check_and_cancel_before_create_preserve_draft_and_never_reserve_destination(self):
+        project = self.root / "Pocket rover"
+        draft = "A rover with a pen.\nKeep it under 90 mm.  "
+        signed_in = self.home / "signed-in"
+        calls = self.root / "checks"
+        executable = self.install_fixture("codex", f"""
+assert sys.argv[1:] == ["login", "status"]
+with open({str(calls)!r}, "a") as log:
+    log.write("check\\n")
+print("PRIVATE_PROFILE")
+print("PRIVATE_TOKEN", file=sys.stderr)
+sys.exit(0 if os.path.exists({str(signed_in)!r}) else 1)
+""")
+        self.install_fixture("claude", "sys.exit(0)")
+        target = {"provider": "codex", "job": None}
+        check = "jobs/provider/check"
+        login = "jobs/provider/login"
+        with desktop_jobs.creating(project) as editor, api(project, editor) as call:
+            self.assertTrue(call("jobs/session")[1]["account"]["can_check"])
+            self.assertEqual(call("jobs/draft", {"previous": "", "text": draft})[0], 202)
+            with patch.object(providers, "_open_terminal", return_value=True) as launch:
+                for route in (check, login):
+                    self.assertEqual(call(route, target, **{"X-Mango-Token": "wrong"})[0], 403)
+                    self.assertEqual(call(route, {**target, "args": ["exec"]})[0], 400)
+                    self.assertEqual(call(route, {**target, "provider": "claude"})[0], 409)
+                    self.assertEqual(call(route, {**target, "job": "stale"})[0], 409)
+                self.assertEqual(call(check, {})[0], 400)
+                self.assertFalse(calls.exists())
+                launch.assert_not_called()
+                self.assertEqual(call(check, target), (200, {"state": "signed_out"}))
+                self.assertTrue(call(login, target)[1]["launched"])
+                launch.assert_called_once_with([str(executable), "login"])
+                self.assertEqual(call(check, target), (200, {"state": "signed_out"}))
+            self.assertEqual(call("jobs/session")[1]["draft"], draft)
+            self.assertFalse(project.exists())
+
+        signed_in.touch()
+        with desktop_jobs.creating(project) as editor, api(project, editor) as call:
+            reopened = call("jobs/session")[1]
+            self.assertEqual(reopened["draft"], draft)
+            self.assertEqual(calls.read_text().splitlines(), ["check", "check"])
+            self.assertEqual(call(check, target), (200, {"state": "signed_in"}))
+            self.assertEqual(call("jobs/session")[1], reopened)
+            self.assertFalse(project.exists())
+            # Removing the displayed provider must not send the draft to the next CLI.
+            executable.unlink()
+            self.assertEqual(call("jobs", {"request": "create", "prompt": draft}), (409, {"reason": "provider"}))
+            self.assertEqual(call("jobs/session")[1]["draft"], draft)
+            self.assertFalse(project.exists())
+
     def test_missing_installed_signed_out_and_expired_provider_recovery(self):
         # Start a project with an explicit model while codex is installed, then remove codex.
         mode_file = self.root / "provider-mode.txt"
@@ -306,6 +356,9 @@ print({response()!r})
             call(f"jobs/{attempt1['job']}/events")
             after_out = call("jobs/session")[1]
             self.assertEqual(after_out["account"]["state"], "signed_out")
+            self.assertEqual(after_out["pendingPrompt"], BRIEF)
+            check = {"provider": "codex", "job": after_out["job"]}
+            self.assertEqual(call("jobs/provider/check", check), (200, {"state": "signed_out"}))
             self.assertEqual(store.session(project)["attempts_left"], workflow.ATTEMPTS)
             self.assertNotIn("signed_out", (project / store.STATE).read_text(encoding="utf-8"))
 
@@ -340,15 +393,21 @@ print({response()!r})
             reopened = call("jobs/session")[1]
             self.assertEqual(reopened["account"]["state"], "installed")
             self.assertEqual(reopened["account"]["model"], "explicit-model")
+            self.assertEqual(reopened["pendingPrompt"], BRIEF)
+            self.assertEqual(call("jobs/provider/check", check)[0], 409)
+            target = {"provider": "codex", "job": reopened["job"]}
+            self.assertEqual(call("jobs/provider/check", target), (200, {"state": "signed_in"}))
             self.assertFalse((project / "runs").exists())
             status, done = call(f"jobs/{reopened['job']}/resume", {"request": "finish"})
             self.assertEqual(status, 202)
             call(f"jobs/{done['job']}/events")
             self.assertEqual(call("jobs/" + done["job"])[1]["state"], "completed")
+            self.assertNotIn("pendingPrompt", call("jobs/session")[1])
             self.assertEqual(received_model.read_text(encoding="utf-8"), "explicit-model")
             self.assertEqual(call("latest/summary")[1]["candidate"][:4], "001-")
             with api(project) as review:
                 self.assertEqual(review("jobs/provider/login", {}, **{"X-Mango-Token": editor.token})[0], 404)
+                self.assertEqual(review("jobs/provider/check", target, **{"X-Mango-Token": editor.token})[0], 404)
 
     def test_draft_survives_missing_provider_login_cancellation_and_restart(self):
         self.install_fixture("codex", f"print({response(75)!r})")
