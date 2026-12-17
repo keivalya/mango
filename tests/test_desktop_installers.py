@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import build_desktop as build, desktop_installers as installers, desktop_release as release
+from tools import desktop_signing, desktop_trust
 
 
 class DesktopInstallerTests(unittest.TestCase):
@@ -66,7 +67,25 @@ class DesktopInstallerTests(unittest.TestCase):
     def test_nsis_per_user_install_and_uninstall(self):
         self._round_trip("Windows")
 
-    def _round_trip(self, system):
+    def test_windows_signs_before_packaging_then_rechecks_both_installs(self):
+        pin = "A" * 40
+        signer = desktop_signing.Signer({"Windows": pin}, pin, timestamp="https://example.invalid")
+
+        def sign(path, _signer):
+            path.write_bytes(path.read_bytes() + b" signed")
+
+        def verify(path, expected):
+            self.assertEqual(expected, pin)
+            self.assertTrue(path.read_bytes().endswith(b" signed"))
+
+        with (patch.object(desktop_signing, "sign_windows", side_effect=sign),
+              patch.object(desktop_trust, "verify_authenticode", side_effect=verify) as check):
+            self._round_trip("Windows", signer=signer)
+            names = [call.args[0].name for call in check.call_args_list]
+            setup = "Mango_0.3.0_amd64-setup.exe"
+            self.assertEqual(names, [setup, "mango-desktop.exe", "Uninstall.exe"] * 2 + [setup])
+
+    def _round_trip(self, system, signer=None):
         desktop = self.root / "desktop"
         spec = build.platform_spec(system)
         stage = desktop / "target/stage"
@@ -97,7 +116,7 @@ class DesktopInstallerTests(unittest.TestCase):
                 root = Path(kwargs["cwd"]) / "Mango"
                 if command.endswith(f" /S /D={root}"):
                     shutil.copytree(payload, root)
-                    (root / "Uninstall.exe").write_bytes(b"remove")
+                    (root / "Uninstall.exe").write_bytes(b"remove signed" if signer else b"remove")
                     installations.append(root)
                 else:
                     self.assertTrue(command.endswith(f" /S _?={root}"))
@@ -110,6 +129,10 @@ class DesktopInstallerTests(unittest.TestCase):
                 self.assertEqual(kwargs["env"]["CARGO_NET_OFFLINE"], "true")
             elif command[0] == "makensis":
                 self.assertIn("/DOUTPUT=Mango_0.3.0_amd64-setup.exe", command)
+                if signer:
+                    self.assertIn("/DCERTIFICATE=" + signer.identity, command)
+                    self.assertIn("/DTIMESTAMP_URL=" + signer.timestamp, command)
+                    self.assertEqual((payload / spec["binary_rel"]).read_bytes(), b"host signed")
                 script = (stage / "remove.nsh").read_text(encoding="utf-8-sig")
                 self.assertIn(r'Delete "$INSTDIR\runtime\python.exe"', script)
                 self.assertNotIn("RMDir /r", script)
@@ -134,10 +157,17 @@ class DesktopInstallerTests(unittest.TestCase):
               patch.object(build, "DESKTOP", desktop), patch.object(build, "source_revision", return_value={}),
               patch.object(installers, "_tool", side_effect=lambda name: name),
               patch.object(build, "check_runtime") as probe, patch("subprocess.run", side_effect=run)):
-            artifact, manifest = build._native_build(stage, runtime, wheel, None, "0.3.0", system)
+            artifact, manifest = build._native_build(stage, runtime, wheel, None, "0.3.0", system, signer=signer)
+            options = {"policy": signer.policy, "offline": False} if signer else {}
             self.assertEqual(manifest["installer"], build.installer_record(artifact))
             self.assertNotEqual(manifest["installer"]["sha256"], manifest["bundle"]["manifest_sha256"])
-            with release.verified_installation(artifact, manifest) as actual:
+            if signer:
+                with self.assertRaisesRegex(release.ReleaseError, "independent"):
+                    with release.verified_installation(artifact, manifest):
+                        self.fail("trusted the installer's own publisher claim")
+            with release.verified_installation(artifact, manifest, **options) as (actual, evidence):
+                self.assertEqual(evidence["status"], "signed" if signer else "unsigned")
+                self.assertEqual(evidence, manifest["signing"])
                 self.assertEqual(actual, installations[-1])
                 self.assertTrue((actual / spec["binary_rel"]).is_file())
             self.assertEqual(probe.call_count, 2)
@@ -151,12 +181,12 @@ class DesktopInstallerTests(unittest.TestCase):
                 build.check_wheel_payload(wheel, manifest["bundle"]["file_hashes"], system)
             (payload / spec["binary_rel"]).write_bytes(b"tampered")
             with self.assertRaisesRegex(release.ReleaseError, "changed files"):
-                with release.verified_installation(artifact, manifest):
+                with release.verified_installation(artifact, manifest, **options):
                     self.fail("changed payload accepted")
             self.assertEqual(probe.call_count, 2)
             artifact.write_bytes(b"tampered")
             with self.assertRaisesRegex(release.ReleaseError, "SHA-256"):
-                with release.verified_installation(artifact, manifest):
+                with release.verified_installation(artifact, manifest, **options):
                     self.fail("changed installer accepted")
             self.assertEqual(len(installations), 3)
             self.assertEqual(len(uninstalled), 2 if system == "Windows" else 0)

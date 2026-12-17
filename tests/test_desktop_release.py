@@ -66,6 +66,7 @@ def make_native(report):
         "format_version": 1, "source": "approved release fixture",
         "system": report["host"]["system"], "machine": report["host"]["machine"],
         "version": report["version"], "candidate": parity["candidate"],
+        "signing": report.get("signing"),
         "wheel_sha256": report["wheel"]["sha256"], "bundle_sha256": report["bundle"]["manifest_sha256"],
         "installer_sha256": (report["installer"] or {}).get("sha256"),
         "verified_exports": {"v001.zip": parity["archive_sha256"], "v001.html": parity["offline_sha256"],
@@ -233,11 +234,12 @@ class DesktopReleaseTests(unittest.TestCase):
         signed_mac = make_report("Darwin", wheel_sha)
         reports = [signed_mac, linux, windows]
         self.assertEqual(desktop_release.qualify_desktop(reports)["status"], "blocked")
-        ready = desktop_release.qualify_desktop(reports, native_reports=list(map(make_native, reports)),
-                                                wheel_sha256=wheel_sha, require_signed=True)
-        self.assertEqual(ready["status"], "ready")
-        self.assertEqual(ready["untested_platforms"], [])
-        self.assertEqual(ready["blockers"], [])
+        labels_only = desktop_release.qualify_desktop(reports, native_reports=list(map(make_native, reports)),
+                                                      wheel_sha256=wheel_sha, require_signed=True)
+        self.assertFalse(labels_only["distribution_ready"])
+        self.assertEqual(labels_only["status"], "blocked")
+        self.assertEqual(labels_only["untested_platforms"], [])
+        self.assertEqual(set(labels_only["signatures"].values()), {"failed"})
 
         wrong_wheel = desktop_release.qualify_desktop([signed_mac, linux, windows], wheel_sha256="d" * 64)
         self.assertEqual(wrong_wheel["status"], "blocked")

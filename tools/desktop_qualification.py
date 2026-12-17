@@ -3,9 +3,10 @@
 import re
 
 if __package__:
-    from . import desktop_installers as installers
+    from . import desktop_installers as installers, desktop_trust as trust
 else:
     import desktop_installers as installers
+    import desktop_trust as trust
 
 REPORT_FORMAT = 1
 SYSTEMS = ("Darwin", "Linux", "Windows")
@@ -113,13 +114,18 @@ def _exports(system, report, native):
             yield f"invalid or mismatched digest for {filename}"
 
 
-def qualify_desktop(reports, *, native_reports=(), wheel_sha256=None, require_signed=False):
+def qualify_desktop(reports, *, native_reports=(), wheel_sha256=None, require_signed=False, policy=None):
     """Keep missing platforms distinct from failed checks and release policy blockers."""
     blockers = []
     seen = _index(reports, "lifecycle", blockers)
     native = _index(native_reports, "native", blockers)
     matrix = dict.fromkeys(SYSTEMS, "untested")
     exports = dict.fromkeys(SYSTEMS, "untested")
+    require_signed = require_signed or policy is not None
+    signatures = dict.fromkeys(SYSTEMS, "untested" if require_signed else "unchecked")
+    if require_signed and not _digest(wheel_sha256):
+        blockers.append("Signed qualification requires the reference wheel")
+    revision = None
     version = None
     for system in SYSTEMS:
         if system not in seen:
@@ -149,15 +155,25 @@ def qualify_desktop(reports, *, native_reports=(), wheel_sha256=None, require_si
             if missing:
                 errors.append("lifecycle lacks export checksums for " + ", ".join(missing))
         if require_signed:
-            signing = _obj(report.get("signing"))
-            authority = signing.get("authority")
-            if signing.get("status") != "signed" or not isinstance(authority, str) or not authority.strip():
-                errors.append(f"signature unverified ({signing.get('status', 'unknown')})")
-            if system == "Darwin" and (signing.get("notarized") is not True or signing.get("gatekeeper") != "accepted"):
-                errors.append("bundle must be notarized and accepted by Gatekeeper")
+            source = _obj(report.get("source_revision"))
+            commit = source.get("commit")
+            if (source.get("dirty") is not False or not isinstance(commit, str)
+                    or not re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", commit)):
+                errors.append("release needs a clean recorded source revision")
+            elif revision is None:
+                revision = commit
+            elif revision != commit:
+                errors.append("used a different source revision")
+            problems = list(trust.signing_blockers(system, report, policy))
+            if system in native and native[system].get("signing") != report.get("signing"):
+                problems.append("native and lifecycle signature checks disagree")
+            signatures[system] = "failed" if problems else "passed"
+            errors.extend(problems)
         blockers.extend(f"{system} {issue}" for issue in errors + mismatches)
     return {
         "status": "blocked" if blockers else "ready",
+        "distribution_ready": require_signed and not blockers,
+        "signatures": signatures,
         "platform_matrix": matrix,
         "native_exports": exports,
         "untested_platforms": [name for name in SYSTEMS if name not in seen],

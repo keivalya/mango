@@ -12,6 +12,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Mango contributors"
 SetCompressor /SOLID lzma
 Icon "icon.ico"
+!ifdef CERTIFICATE
+  !uninstfinalize 'signtool sign /sha1 ${CERTIFICATE} /fd SHA256 /tr ${TIMESTAMP_URL} /td SHA256 "%1"' = 0
+!endif
 Page directory
 Page instfiles
 UninstPage uninstConfirm

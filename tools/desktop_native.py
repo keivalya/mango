@@ -21,7 +21,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import build_desktop, desktop_release as release, smoke
+from tools import build_desktop, desktop_release as release, desktop_trust as trust, smoke
 
 
 def check_exports(folder, expected):
@@ -88,10 +88,12 @@ def copy_fixture(lifecycle, manifest, project):
     return parity["candidate"]
 
 
-def run(bundle, lifecycle, work):
+def run(bundle, lifecycle, work, *, policy=None, offline=True):
     manifest = json.loads(bundle.with_name(bundle.name + ".release.json").read_text(encoding="utf-8"))
-    with release.verified_installation(bundle, manifest) as installed:
-        return _run_window(installed, manifest, lifecycle, work)
+    with release.verified_installation(bundle, manifest, policy=policy, offline=offline) as (installed, evidence):
+        report = _run_window(installed, manifest, lifecycle, work)
+        report["signing"] = evidence
+        return report
 
 
 def _run_window(bundle, manifest, lifecycle, work):
@@ -148,10 +150,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("lifecycle", type=Path)
+    parser.add_argument("--trust", type=Path, help="require the operator's trusted publisher policy")
+    parser.add_argument("--offline", action="store_true", help="disable online trust assessment")
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix="mango-native-")).resolve()
     try:
-        report = run(args.bundle.absolute(), args.lifecycle.resolve(strict=True), work)
+        report = run(args.bundle.absolute(), args.lifecycle.resolve(strict=True), work,
+                     policy=trust.load_policy(args.trust), offline=args.offline or not args.trust)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, release.ReleaseError) as exc:
         parser.exit(1, f"Native check failed. {exc}\nWorkspace: {work}\n")
     path = work / "native-exports.json"

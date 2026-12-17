@@ -30,11 +30,12 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 if __package__:
-    from . import build_desktop, smoke
+    from . import build_desktop, desktop_trust as trust, smoke
     from .desktop_qualification import REPORT_FORMAT, REQUIRED_STEPS, SYSTEMS, qualify_desktop
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_desktop
+    import desktop_trust as trust
     import smoke
     from desktop_qualification import REPORT_FORMAT, REQUIRED_STEPS, SYSTEMS, qualify_desktop
 
@@ -136,7 +137,7 @@ def verify_bundle(bundle: Path, manifest: dict) -> list[str]:
 
 
 @contextmanager
-def verified_installation(artifact: Path, manifest: dict):
+def verified_installation(artifact: Path, manifest: dict, *, policy=None, offline=True):
     """Check a trusted local release manifest before running its installer or app."""
     system = platform.system()
     spec = build_desktop.platform_spec(system)
@@ -155,17 +156,38 @@ def verified_installation(artifact: Path, manifest: dict):
     if system == "Darwin":
         if artifact.name != name or not artifact.is_dir() or manifest.get("installer") is not None:
             raise ReleaseError("Expected a macOS application bundle")
+        digest = payload.get("manifest_sha256")
     else:
         arch = build_desktop.installers.architecture(host["machine"])
         expected = build_desktop.installers.installer_name(system, manifest["version"], arch)
         if artifact.name != expected or build_desktop.installer_record(artifact) != manifest.get("installer"):
             raise ReleaseError("Installer name, size or SHA-256 differs from the release manifest")
+        digest = manifest["installer"]["sha256"]
+    claimed = manifest.get("signing") or {}
+    if not isinstance(claimed, dict):
+        raise ReleaseError("Invalid signature metadata")
+    if policy is not None:
+        evidence = trust.verify_artifact(artifact, system, digest, policy, offline=offline)
+    elif claimed.get("status") == "signed" and claimed.get("artifact_sha256"):
+        raise ReleaseError("A distribution build needs an independent --trust policy")
+    elif system == "Darwin" and claimed.get("method") == "ad-hoc":
+        evidence = trust.mac_signature(artifact)
+        if evidence["status"] != "ad-hoc":
+            raise ReleaseError("Ad-hoc app seal did not verify")
+        evidence["artifact_sha256"] = digest
+    else:
+        evidence = trust.inspect_signing(artifact, system=system, offline=offline)
     with build_desktop.installers.installed(artifact, system) as root:
         problems = verify_bundle(root, manifest)
         if problems:
             raise ReleaseError("Installed payload does not match the release manifest: " + "; ".join(problems))
+        if policy is not None:
+            if system == "Windows":
+                trust.verify_installed_windows(root, evidence)
+            if evidence != claimed:
+                raise ReleaseError("Fresh signature evidence differs from the signed release manifest")
         build_desktop.check_installation(root, system, manifest["version"])
-        yield root
+        yield root, evidence
 
 
 def _summary(manifest: dict) -> dict:
@@ -190,7 +212,7 @@ def install_bundle(source: Path, manifest: dict, install_dir: Path, *, check_ins
     target = install_dir / name
     if target.exists() or target.is_symlink():
         raise ReleaseError(f"{target} already exists; use upgrade_bundle instead")
-    stage = install_dir / f".stage-{uuid4().hex[:12]}"
+    stage = install_dir / f".stage-{uuid4().hex[:12]}-{name}"
     try:
         _copy_bundle(source, stage)
         staged_problems = verify_bundle(stage, manifest)
@@ -483,7 +505,7 @@ def fixture_project(workdir: Path) -> Path:
     return workdir / "Projects" / "Mángo Clean Account Release" / "Deep Folder" / "Desktop Robot"
 
 
-def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path, *, offline=False) -> dict:
+def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path, *, offline=False, policy=None) -> dict:
     """Execute the full clean-account M6.3 desktop lifecycle and return a structured report."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     wheel = wheel.resolve(strict=True)
@@ -492,16 +514,17 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
     build_desktop.check_wheel_payload(wheel, manifest["bundle"]["file_hashes"], platform.system())
     if workdir.exists() and any(workdir.iterdir()):
         raise ReleaseError("Choose an empty release workspace")
-    with verified_installation(bundle, manifest) as installed:
-        report = _verify_payload(installed, manifest, wheel, workdir, offline=offline)
+    with verified_installation(bundle, manifest, policy=policy, offline=offline) as (installed, evidence):
+        report = _verify_payload(installed, manifest, wheel, workdir, evidence)
     report["installer"] = manifest.get("installer")
     report["installation"] = build_desktop.installers.installation_record(platform.system(), manifest["version"])
     return report
 
 
-def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *, offline: bool) -> dict:
+def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, evidence: dict) -> dict:
     system = platform.system()
     spec = build_desktop.platform_spec(system)
+    sealed = evidence["status"] in ("signed", "ad-hoc")
 
     workdir.mkdir(parents=True, exist_ok=True)
     home = workdir / "clean-home"
@@ -533,7 +556,22 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
         print(f"  pass  {name}" + (f"  ·  {detail}" if detail else ""), flush=True)
 
     def health_check(app_path: Path) -> None:
+        if sealed and system == "Darwin":
+            signature = trust.mac_signature(app_path)
+            if signature["status"] != evidence["status"]:
+                raise ReleaseError("Mac app seal changed during installation")
+            if evidence.get("stapled"):
+                trust.check_developer_id(signature, evidence["identity"])
+                trust.run_tool("xcrun", "stapler", "validate", app_path)
         build_desktop.check_installation(app_path, system, manifest["version"], load_cad=False)
+
+    def update_source(label):
+        # Adding a test marker invalidates a sealed app. Exercise the same swap and
+        # rollback machinery with intact copies and prove which directory is active.
+        if sealed:
+            return bundle, manifest
+        return _make_upgrade_bundle(bundle, manifest, staging / f"{label}-{bundle.name}",
+                                    system=system, marker_text=f"m6.3-probe-{label}\n")
 
     def check_project_via_bundle(app_path: Path) -> tuple[str, str]:
         child, url = _spawn_desktop_service(app_path, str(project), env, system=system)
@@ -554,11 +592,10 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
     try:
         def step_install():
             install_bundle(bundle, manifest, apps, check_installed=health_check)
-            signing = build_desktop.inspect_signing(installed, system=system, offline=offline)
-            facts["signing_verified"] = signing
-            return f"installed {installed.name}, signing={signing['status']}"
+            return f"installed {installed.name}, signing={evidence['status']}"
 
         record("clean_install", step_install)
+        first_install = installed.stat()
 
         def step_create_and_approve():
             child, url = _spawn_desktop_service(installed, {"mode": "create", "project": str(project)}, env, system=system)
@@ -611,20 +648,20 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
 
         def step_upgrade():
             nonlocal v2_bundle, v2_manifest
-            v2_bundle, v2_manifest = _make_upgrade_bundle(
-                bundle, manifest, staging / f"v2-{bundle.name}", system=system, marker_text="m6.3-upgrade-v2\n"
-            )
+            v2_bundle, v2_manifest = update_source("v2")
             res = upgrade_bundle(apps, v2_bundle, v2_manifest, check_installed=health_check)
-            if res["status"] != "upgraded":
-                raise ReleaseError(f"Expected upgraded status, got {res}")
+            if res["status"] != "upgraded" or os.path.samestat(first_install, installed.stat()):
+                raise ReleaseError("Upgrade did not activate a new installation")
             cand, mhash = check_project_via_bundle(installed)
             if (cand, mhash) != (facts["candidate"], facts["manifest_sha256"]):
                 raise ReleaseError("Project evidence changed after upgrade")
             if smoke.sha256(project / "releases/v001.zip") != facts["archive_sha256"]:
                 raise ReleaseError("Approved archive changed after upgrade")
-            return f"v2 active ({v2_manifest['bundle']['manifest_sha256'][:12]}), project preserved"
+            label = "sealed copy" if sealed else "v2"
+            return f"{label} active ({v2_manifest['bundle']['manifest_sha256'][:12]}), project preserved"
 
         record("upgrade", step_upgrade)
+        second_install = installed.stat()
 
         def step_failed_tampered():
             tampered = staging / f"tampered-{bundle.name}"
@@ -637,16 +674,14 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
                 pass
             else:
                 raise ReleaseError("Tampered update was not rejected")
-            if verify_bundle(installed, v2_manifest):
+            if not os.path.samestat(second_install, installed.stat()) or verify_bundle(installed, v2_manifest):
                 raise ReleaseError("Active install changed after rejected tampered update")
             return "tampered update refused before swap; v2 untouched"
 
         record("failed_update_tampered", step_failed_tampered)
 
         def step_failed_health_rollback():
-            v3_bundle, v3_manifest = _make_upgrade_bundle(
-                bundle, manifest, staging / f"v3-{bundle.name}", system=system, marker_text="m6.3-failing-v3\n"
-            )
+            v3_bundle, v3_manifest = update_source("v3")
 
             def failing_probe(_path: Path) -> None:
                 raise RuntimeError("Simulated post-swap startup failure")
@@ -654,8 +689,9 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
             res = upgrade_bundle(apps, v3_bundle, v3_manifest, check_installed=failing_probe)
             if res["status"] != "rolled_back" or res["active"]["manifest_sha256"] != v2_manifest["bundle"]["manifest_sha256"]:
                 raise ReleaseError(f"Failed update did not roll back cleanly: {res}")
-            if verify_bundle(installed, v2_manifest):
+            if not os.path.samestat(second_install, installed.stat()) or verify_bundle(installed, v2_manifest):
                 raise ReleaseError("Active install failed v2 verification after auto-rollback")
+            health_check(installed)
             cand, mhash = check_project_via_bundle(installed)
             if (cand, mhash) != (facts["candidate"], facts["manifest_sha256"]):
                 raise ReleaseError("Project changed during failed update rollback")
@@ -665,7 +701,8 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
 
         def step_rollback():
             res = rollback_bundle(apps, check_installed=health_check)
-            if res["status"] != "rolled_back" or res["active"]["manifest_sha256"] != manifest["bundle"]["manifest_sha256"]:
+            if (res["status"] != "rolled_back" or not os.path.samestat(first_install, installed.stat())
+                    or res["active"]["manifest_sha256"] != manifest["bundle"]["manifest_sha256"]):
                 raise ReleaseError(f"Explicit rollback did not restore v1: {res}")
             cand, mhash = check_project_via_bundle(installed)
             if (cand, mhash) != (facts["candidate"], facts["manifest_sha256"]):
@@ -794,7 +831,8 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *,
             "files": manifest["bundle"]["files"],
             "manifest_sha256": manifest["bundle"]["manifest_sha256"],
         },
-        "signing": facts.get("signing_verified") or manifest.get("signing"),
+        "signing": evidence,
+        "update_probe": "sealed-copy" if sealed else "marked-copy",
         "project_parity": {
             "candidate": facts["candidate"],
             "manifest_sha256": facts["manifest_sha256"],
@@ -818,7 +856,8 @@ def main(argv=None) -> int:
     run.add_argument("manifest", type=Path)
     run.add_argument("wheel", type=Path)
     run.add_argument("--workdir", type=Path)
-    run.add_argument("--offline", action="store_true", help="skip macOS trust assessment and record it as unchecked")
+    run.add_argument("--offline", action="store_true", help="disable online trust assessment")
+    run.add_argument("--trust", type=Path, help="require fresh signature checks against a public publisher policy")
     run.add_argument("--report", type=Path)
 
     check = sub.add_parser("qualify", help="audit one or more platform desktop release reports")
@@ -826,6 +865,7 @@ def main(argv=None) -> int:
     check.add_argument("--native", type=Path, action="append", default=[], help="native exports report, once per OS")
     check.add_argument("--wheel", type=Path)
     check.add_argument("--require-signed", action="store_true")
+    check.add_argument("--trust", type=Path, help="public publisher policy for signed qualification")
 
     args = parser.parse_args(argv)
     if args.command == "verify":
@@ -833,7 +873,8 @@ def main(argv=None) -> int:
         if root == ROOT or ROOT in root.parents:
             parser.error("Choose a --workdir outside the checkout.")
         try:
-            report = verify_release(args.bundle, args.manifest, args.wheel, root, offline=args.offline)
+            report = verify_release(args.bundle, args.manifest, args.wheel, root, offline=args.offline,
+                                    policy=trust.load_policy(args.trust))
         except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, zipfile.BadZipFile, ReleaseError) as exc:
             parser.exit(1, f"Release verification failed. {exc}\n")
         out = args.report or (root / "desktop-release-report.json")
@@ -843,12 +884,14 @@ def main(argv=None) -> int:
         return 0 if report["outcome"] == "pass" else 1
 
     try:
+        policy = trust.load_policy(args.trust)
         wheel_hash = smoke.sha256(args.wheel) if args.wheel else None
         loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
         native = [json.loads(p.read_text(encoding="utf-8")) for p in args.native]
     except (ValueError, OSError) as exc:
         parser.exit(1, f"Could not read qualification evidence. {exc}\n")
-    result = qualify_desktop(loaded, native_reports=native, wheel_sha256=wheel_hash, require_signed=args.require_signed)
+    result = qualify_desktop(loaded, native_reports=native, wheel_sha256=wheel_hash,
+                             require_signed=args.require_signed, policy=policy)
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "ready" else 1
 

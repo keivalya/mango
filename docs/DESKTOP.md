@@ -95,7 +95,7 @@ desktop/target/release/bundle/macos/Mango.app/Contents/MacOS/mango-desktop --ver
 ```sh
 cargo test --offline --locked --manifest-path desktop/Cargo.toml
 cargo clippy --offline --locked --manifest-path desktop/Cargo.toml --all-targets --all-features -- -D warnings
-.venv/bin/python tools/parallel_tests.py -j 3 test_desktop test_desktop_jobs test_desktop_release test_desktop_installers test_desktop_native test_desktop_study
+.venv/bin/python tools/parallel_tests.py -j 3 test_desktop test_desktop_jobs test_desktop_release test_desktop_installers test_desktop_native test_desktop_signing test_desktop_study
 cargo run --offline --locked --manifest-path desktop/Cargo.toml --features smoke -- /path/to/power --edit /path/to/power /path/to/cart
 ```
 
@@ -105,7 +105,7 @@ Use a new folder outside the checkout. The [release verifier](../tools/desktop_r
 
 1. Install the verified app into a private directory and check its exact version.
 2. Create and approve a project under a deep Unicode path. Record the run manifest, STEP, ZIP and offline HTML hashes. Check that the installed app stayed unchanged.
-3. Apply a verified copy with a unique marker.
+3. Swap in a verified copy. Unsigned builds use a marker. Signed builds preserve the seal and track which directory is active.
 4. Reject a tampered update before the swap.
 5. Recover automatically from a simulated startup failure after the swap.
 6. Roll back explicitly and reopen the original project.
@@ -191,18 +191,64 @@ Use the exact file printed by the build helper. For arm64 the installer name end
 
 The [installer helper](../tools/desktop_installers.py) extracts Debian packages under a temporary prefix without running maintainer scripts or changing the package database. On Windows it runs the [per-user installer](../desktop/installer.nsi) silently in a new folder, runs the uninstaller and checks for leftovers. Both protocols compare installed files with the staged application, then check them again against the release manifest during verification. The interactive command repeats installation and opens the [picker exercise](#native-save-checks-m63a). Keep the lifecycle and native reports together for each host.
 
-Run the [qualification check](../tools/desktop_qualification.py) against the six reports after copying them into one evidence directory. Omit `--require-signed` for a development check only.
+Run the [qualification check](../tools/desktop_qualification.py) against the six reports after copying them into one evidence directory. For distribution, supply the independent [publisher policy](#signing-and-release-readiness-m63c) in `$policy`. For a development check omit both `--trust` and `--require-signed`.
 
 ```sh
 .venv/bin/python -IB tools/desktop_release.py qualify \
   mac/desktop-release-report.json linux/desktop-release-report.json windows/desktop-release-report.json \
   --native mac/native-exports.json --native linux/native-exports.json --native windows/native-exports.json \
-  --wheel dist/mango_robotics-0.3.0-py3-none-any.whl --require-signed
+  --wheel dist/mango_robotics-0.3.0-py3-none-any.whl --require-signed --trust "$policy"
 ```
 
-Exit code 1 means blocked. Every OS needs one complete lifecycle and its own matching native report. Version and wheel must agree across hosts. The installed payload, installer, architecture, candidate and three export digests must agree within each host. Earlier reports without the new checksums remain readable and need a rerun. Offline Mac checks leave signing unchecked. Linux and Windows signing checks remain open. The distribution gate also requires Mac notarization and Gatekeeper acceptance.
+Exit code 1 means blocked. Every OS needs one complete lifecycle and its own matching native report. Version and wheel must agree across hosts. The installed payload, installer, architecture, candidate and three export digests must agree within each host. Earlier reports without the new checksums remain readable and need a rerun.
 
 Before distribution, repeat under clean OS accounts. Check real package registration, launcher behavior, upgrade and removal on disposable machines. Repeat the dense scene and mixed-display tests and collect signing evidence separately.
+
+### Signing and release readiness (M6.3C)
+
+**Distribution remains blocked.** A [local macOS rehearsal](../benchmarks/results/desktop-macos-m63c.json) signed a disposable copy of the existing arm64 app. All 323 native runtime files and the app seal verified. The sealed copy passed nine lifecycle steps. Changing a packaged Python file broke the seal and prevented launch. This run used no publisher credentials, timestamps, notarization or picker dialogs. The original build came from a dirty checkout.
+
+#### Offline rehearsal
+
+Use a prepared Mac with the wheel and Tauri CLI from the [local build](#build-and-run-from-a-checkout). Run in a disposable checkout if you need to preserve an existing build. Keep external networking disconnected and loopback available.
+
+```sh
+export UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never CARGO_NET_OFFLINE=true
+wheel=dist/mango_robotics-0.3.0-py3-none-any.whl
+app=desktop/target/release/bundle/macos/Mango.app
+work=$(mktemp -d)
+.venv/bin/python -IB tools/build_desktop.py --offline --ad-hoc --wheel "$wheel" \
+  --tauri .local-tools/tauri/node_modules/.bin/tauri
+.venv/bin/python -IB tools/desktop_release.py verify --offline "$app" "$app.release.json" \
+  "$wheel" --workdir "$work"
+.venv/bin/python -IB tools/desktop_release.py qualify "$work/desktop-release-report.json" \
+  --wheel "$wheel" --require-signed
+```
+
+Expect the last command to exit 1. The [signing helper](../tools/desktop_signing.py) signs native libraries and the interpreter before sealing the app. Ad-hoc signing uses `--timestamp=none`. Offline mode disables Mac and Windows distribution trust checks. The local tests exercise detached signatures with disposable Ed25519 keys and simulate Apple and Windows service responses.
+
+#### Publisher policy
+
+Keep a trusted JSON file outside the artifact directory. Get the public identifiers from the release owner independently of the package and reports. The keys below are case sensitive. A build host needs its own entry. Final qualification needs all three.
+
+| JSON key | Public value | Build options in addition to `--wheel` and `--sign-with POLICY` |
+| --- | --- | --- |
+| `Darwin` | Ten-character Apple Team ID | `--apple-identity CERTIFICATE_FINGERPRINT --notary-profile PROFILE --allow-online` |
+| `Windows` | 40 uppercase hex digits of the certificate thumbprint | `--windows-timestamp HTTPS_URL --allow-online` |
+| `Linux` | OpenSSH public key in the form `ssh-ed25519 BASE64` without a comment | `--linux-key PATH --offline` |
+
+Keep private keys, passphrases, account credentials and signing profiles out of the repository and reports. The Mac certificate selector is a 40-digit hexadecimal fingerprint in Keychain. The notary profile is the name of an existing Keychain entry. The Windows thumbprint selects the certificate in the local store. Both the file digest and the timestamp digest use SHA-256.
+
+#### Distribution checks
+
+1. Build one wheel from a clean revision. Use the same wheel and commit on each native host. The build disables automatic Tauri signing. Only request online operations during an authorized release.
+2. On macOS, the online path checks the Developer ID team, app identifier, secure timestamp and hardened runtime before uploading a temporary ZIP to Apple. Only an accepted submission proceeds to stapling. The final app must pass strict signature verification, ticket validation and Gatekeeper assessment. Rebuild the manifest after signing and stapling.
+3. On Windows, prepare SignTool, PowerShell and NSIS with `!uninstfinalize` support. Sign the host, uninstaller and setup executable with the same certificate. Verify the installer before it runs and both installed executables before launching Mango. Missing timestamps and unexpected certificate thumbprints block the release.
+4. On Linux, keep the detached `.deb.sig` beside the package. OpenSSH verifies the exact package bytes using the pinned public key and the `mango-desktop-release` namespace before extraction. APT repository signing is outside this check.
+5. Repeat the lifecycle and native Save checks with `--trust POLICY` on **both** commands. Keep `--offline` on Linux. Mac and Windows require a separate connected release session for trust assessment. Preserve the complete evidence pair from each host.
+6. Run the six-report qualification command above. Require `distribution_ready: true`, a clean shared revision and three passing signatures. The check compares trusted local reports offline. It cannot authenticate reports supplied by an untrusted party. Keep the signed artifacts, policy, wheel, manifests and paired reports together in the release record.
+
+The sealed-copy test proves replacement and rollback of the same signed build. A version-to-version upgrade, actual system installation and mixed-display acceptance still need separate evidence.
 
 ## M6.1 comparison
 
@@ -273,5 +319,5 @@ Use `--inspect` for hands-on exploration and close each window to continue. Use 
 
 1. **Remaining Mac checks.** Repeat the native checks under a separate OS account and across displays with different scaling. Keep live provider sign-in separate from offline release testing.
 2. **Native Linux and Windows builds.** Build and verify the `deb` and `nsis` desktop bundles natively with `tools/build_desktop.py` and `tools/desktop_release.py verify`, and repeat the dense scene, memory and package comparisons natively. Investigate image or focus differences and sustained Power p95 draws over the proposed 33 ms budget. Keep browser Studio available while resolving gaps.
-3. **Code signing and notarization.** Sign and notarize macOS (`Developer ID` + Gatekeeper acceptance), sign Windows and Linux artifacts, and re-run `tools/desktop_release.py qualify --require-signed` across all three platforms using the same release wheel.
+3. **Code signing and notarization.** Run the [distribution checks](#distribution-checks) with real publisher identities. Collect fresh paired reports and run signed qualification against the independent policy.
 4. **Release qualification.** Re-run [native qualification](GUIDE.md#qualify-a-software-release) on the same release wheel and reference archives across macOS, Linux and Windows before claiming multi-platform release readiness.

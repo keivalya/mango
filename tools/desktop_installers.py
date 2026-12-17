@@ -10,6 +10,11 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+if __package__:
+    from . import desktop_signing
+else:
+    import desktop_signing
+
 
 def platform_spec(system=None):
     target = system or platform.system()
@@ -108,7 +113,7 @@ def _debian(stage, desktop, version, arch):
     shutil.rmtree(control.parent)
 
 
-def _nsis(stage, desktop, version, arch):
+def _nsis(stage, desktop, version, arch, signer):
     # Explicit deletes preserve user files added underneath an installation.
     tree = stage / "Mango"
     lines = []
@@ -121,11 +126,14 @@ def _nsis(stage, desktop, version, arch):
     shutil.copyfile(desktop / "icons/icon.ico", stage / "icon.ico")
     shutil.copyfile(desktop / "installer.nsi", stage / "installer.nsi")
     output = installer_name("Windows", version, arch)
-    subprocess.run([_tool("makensis"), "/V2", f"/DOUTPUT={output}", f"/DVERSION={version}", "installer.nsi"],
+    defines = [f"/DOUTPUT={output}", f"/DVERSION={version}"]
+    if signer:
+        defines.extend([f"/DCERTIFICATE={signer.identity}", f"/DTIMESTAMP_URL={signer.timestamp}"])
+    subprocess.run([_tool("makensis"), "/V2", *defines, "installer.nsi"],
                    cwd=stage, check=True, timeout=900)
 
 
-def package(desktop, stage, runtime, version, system):
+def package(desktop, stage, runtime, version, system, *, signer=None):
     """Build a Tauri host from locked, cached crates and package the exact staged runtime."""
     if system != platform.system() or system not in ("Linux", "Windows"):
         raise ValueError("Build native installers on their target operating system")
@@ -149,7 +157,9 @@ def package(desktop, stage, runtime, version, system):
         (resource / spec["python_rel"]).chmod(0o755)
         _debian(stage, desktop, version, arch)
     else:
-        _nsis(stage, desktop, version, arch)
+        if signer:
+            desktop_signing.sign_windows(binary, signer)
+        _nsis(stage, desktop, version, arch, signer)
     return artifact(stage, system), tree
 
 
