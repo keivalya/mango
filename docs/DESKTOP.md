@@ -95,7 +95,7 @@ desktop/target/release/bundle/macos/Mango.app/Contents/MacOS/mango-desktop --ver
 ```sh
 cargo test --offline --locked --manifest-path desktop/Cargo.toml
 cargo clippy --offline --locked --manifest-path desktop/Cargo.toml --all-targets --all-features -- -D warnings
-.venv/bin/python tools/parallel_tests.py -j 3 test_desktop test_desktop_jobs test_desktop_release test_desktop_installers test_desktop_native test_desktop_signing test_desktop_study
+.venv/bin/python tools/parallel_tests.py -j 3 test_desktop test_desktop_jobs test_desktop_release test_desktop_installers test_desktop_native test_desktop_signing test_desktop_upgrade test_desktop_study
 cargo run --offline --locked --manifest-path desktop/Cargo.toml --features smoke -- /path/to/power --edit /path/to/power /path/to/cart
 ```
 
@@ -103,7 +103,7 @@ cargo run --offline --locked --manifest-path desktop/Cargo.toml --features smoke
 
 Use a new folder outside the checkout. The [release verifier](../tools/desktop_release.py) starts its own loopback service with a local fixture executable and a disposable home. It checks nine steps.
 
-1. Install the verified app into a private directory and check its exact version.
+1. Install the verified app into a private directory. Check that the native executable and its private Python package both match the release version.
 2. Create and approve a project under a deep Unicode path. Record the run manifest, STEP, ZIP and offline HTML hashes. Check that the installed app stayed unchanged.
 3. Swap in a verified copy. Unsigned builds use a marker. Signed builds preserve the seal and track which directory is active.
 4. Reject a tampered update before the swap.
@@ -191,13 +191,13 @@ Use the exact file printed by the build helper. For arm64 the installer name end
 
 The [installer helper](../tools/desktop_installers.py) extracts Debian packages under a temporary prefix without running maintainer scripts or changing the package database. On Windows it runs the [per-user installer](../desktop/installer.nsi) silently in a new folder, runs the uninstaller and checks for leftovers. Both protocols compare installed files with the staged application, then check them again against the release manifest during verification. The interactive command repeats installation and opens the [picker exercise](#native-save-checks-m63a). Keep the lifecycle and native reports together for each host.
 
-Run the [qualification check](../tools/desktop_qualification.py) against the six reports after copying them into one evidence directory. For distribution, supply the independent [publisher policy](#signing-and-release-readiness-m63c) in `$policy`. For a development check omit both `--trust` and `--require-signed`.
+Run the [qualification check](../tools/desktop_qualification.py) against all six reports after copying them into one evidence directory. The following example is for development. For signed distribution, follow the [publisher checks](#distribution-checks) and [upgrade procedure](#upgrades-and-rollback-m63d).
 
 ```sh
 .venv/bin/python -IB tools/desktop_release.py qualify \
   mac/desktop-release-report.json linux/desktop-release-report.json windows/desktop-release-report.json \
   --native mac/native-exports.json --native linux/native-exports.json --native windows/native-exports.json \
-  --wheel dist/mango_robotics-0.3.0-py3-none-any.whl --require-signed --trust "$policy"
+  --wheel dist/mango_robotics-0.3.0-py3-none-any.whl
 ```
 
 Exit code 1 means blocked. Every OS needs one complete lifecycle and its own matching native report. Version and wheel must agree across hosts. The installed payload, installer, architecture, candidate and three export digests must agree within each host. Earlier reports without the new checksums remain readable and need a rerun.
@@ -246,9 +246,44 @@ Keep private keys, passphrases, account credentials and signing profiles out of 
 3. On Windows, prepare SignTool, PowerShell and NSIS with `!uninstfinalize` support. Sign the host, uninstaller and setup executable with the same certificate. Verify the installer before it runs and both installed executables before launching Mango. Missing timestamps and unexpected certificate thumbprints block the release.
 4. On Linux, keep the detached `.deb.sig` beside the package. OpenSSH verifies the exact package bytes using the pinned public key and the `mango-desktop-release` namespace before extraction. APT repository signing is outside this check.
 5. Repeat the lifecycle and native Save checks with `--trust POLICY` on **both** commands. Keep `--offline` on Linux. Mac and Windows require a separate connected release session for trust assessment. Preserve the complete evidence pair from each host.
-6. Run the six-report qualification command above. Require `distribution_ready: true`, a clean shared revision and three passing signatures. The check compares trusted local reports offline. It cannot authenticate reports supplied by an untrusted party. Keep the signed artifacts, policy, wheel, manifests and paired reports together in the release record.
+6. Run [signed qualification](#upgrades-and-rollback-m63d). Require `distribution_ready: true`, a clean shared revision and three passing signatures. The check compares trusted local reports offline. It cannot authenticate reports supplied by an untrusted party. Keep signed artifacts, policy, wheels, manifests, approved fixtures and reports together in the release record.
 
-The sealed-copy test proves replacement and rollback of the same signed build. A version-to-version upgrade, actual system installation and mixed-display acceptance still need separate evidence.
+### Upgrades and rollback (M6.3D)
+
+The nine-step lifecycle swaps copies of one build. The [upgrade check](../tools/desktop_upgrade.py) opens a copy of a previously approved project with two distinct builds on the same OS and architecture. Use this before shipping an update. Keep the old workspace from `verify`, including `desktop-release-report.json` and `Projects/`. Keep each app or installer beside its own `.release.json` in a separate directory.
+
+For an offline rehearsal, set `previous` and `target` to the two artifact paths, and `old_work` to the previous verification workspace. Choose a fresh output path outside those directories.
+
+```sh
+.venv/bin/python -IB tools/desktop_upgrade.py "$previous" "$target" "$old_work" \
+  --offline --report upgrade.json
+```
+
+The check uses a private application directory and a disposable home. It never submits a prompt. Each restart opens a fresh packaged service and checks the approved candidate, STEP and ZIP bytes, and every project file except the process ID in `.mango/lock`. The service must still return a nonempty offline HTML export. Its viewer may change between versions.
+
+| Checkpoint | Expected result |
+| --- | --- |
+| Baseline | The previous app opens the approved project and saves an unsent multiline draft. |
+| Automatic rollback | The new executable passes its version check. A deliberate failure restores the original directory and draft. An unexpected startup error fails the check. |
+| Upgrade | The new version reads the draft and saves an edit. |
+| Manual rollback | The previous version reads the edit. |
+| Reinstall the update | The new version recovers the same edit from disk. |
+| Uninstall | The app, backup and receipt are gone. The project and draft files remain intact. |
+
+For distribution, repeat on each native host with `--trust "$policy"` for both versions. Retain `--offline` on Linux. Mac and Windows require an authorized connected session for distribution trust checks. Supply one upgrade report per OS and the original previous wheel to the offline audit.
+
+```sh
+.venv/bin/python -IB tools/desktop_release.py qualify \
+  mac/desktop-release-report.json linux/desktop-release-report.json windows/desktop-release-report.json \
+  --native mac/native-exports.json --native linux/native-exports.json --native windows/native-exports.json \
+  --wheel "$wheel" --require-signed --trust "$policy" \
+  --previous-wheel "$previous_wheel" \
+  --upgrade mac/upgrade.json --upgrade linux/upgrade.json --upgrade windows/upgrade.json
+```
+
+Only for the first public desktop release, replace `--previous-wheel` and all `--upgrade` arguments with `--first-release`. The audit records `first-release` separately from a passed upgrade. Missing, mixed or stale evidence blocks subsequent releases. A failed rehearsal writes no report.
+
+**Local result.** The [Mac upgrade rehearsal](../benchmarks/results/desktop-macos-m63d.json) passed from 0.3.0 to a temporary 0.3.1 [test build](../benchmarks/results/desktop-macos-m63d-fixture.json). Both used ad-hoc seals and the same application code. The test build changed version metadata only. Mango remains at 0.3.0. Repeat with shipped artifacts and test real package-manager upgrades under clean accounts before claiming compatibility.
 
 ## M6.1 comparison
 

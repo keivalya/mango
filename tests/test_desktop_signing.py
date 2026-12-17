@@ -201,13 +201,15 @@ class DesktopSigningTests(unittest.TestCase):
         reports = signed_reports()
 
         def audit(rows, **kwargs):
-            options = dict(require_signed=True, wheel_sha256=WHEEL, policy=POLICY,
+            options = dict(require_signed=True, wheel_sha256=WHEEL, policy=POLICY, first_release=True,
                            native_reports=list(map(make_native, rows)))
             return release.qualify_desktop(rows, **{**options, **kwargs})
 
         ready = audit(reports)
         self.assertEqual(ready["blockers"], [])
         self.assertTrue(ready["distribution_ready"])
+        self.assertFalse(audit(reports, first_release=False)["distribution_ready"])
+        self.assertEqual(set(ready["upgrades"].values()), {"first-release"})
         for update in ({"policy": None}, {"wheel_sha256": None}, {"policy": {**POLICY, "Windows": "B" * 40}}):
             self.assertFalse(audit(reports, **update)["distribution_ready"])
         developer = audit(reports, policy=None, require_signed=False)

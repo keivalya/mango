@@ -59,7 +59,8 @@ class DesktopInstallerTests(unittest.TestCase):
                 runtime.assert_not_called()
                 execute.return_value.stdout = "mango-desktop 0.3.0\n"
                 build.check_installation(root, system, "0.3.0")
-                runtime.assert_called_once_with(root / spec["runtime_rel"], system=system, load_cad=True)
+                runtime.assert_called_once_with(root / spec["runtime_rel"], system=system, load_cad=True,
+                                                expected_version="0.3.0")
 
     def test_debian_package_and_private_extraction(self):
         self._round_trip("Linux")

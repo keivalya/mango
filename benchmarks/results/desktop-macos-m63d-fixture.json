@@ -1,0 +1,121 @@
+{
+  "format_version": 1,
+  "outcome": "pass",
+  "error": null,
+  "finished": "2026-12-17T08:54:31+00:00",
+  "version": "0.3.1",
+  "source_revision": {
+    "commit": null,
+    "dirty": null
+  },
+  "host": {
+    "system": "Darwin",
+    "release": "25.6.0",
+    "version": "Darwin Kernel Version 25.6.0: Fri Nov 20 16:09:05 PST 2026; root:xnu-12377.161.15.702.20~3/RELEASE_ARM64_T8122",
+    "machine": "arm64",
+    "python": "3.12.8"
+  },
+  "wheel": {
+    "name": "mango_robotics-0.3.1-py3-none-any.whl",
+    "sha256": "1ecaaa8a5359cca6c6e5cb0c57d2722675b3ac8e0e928d8fd5a652cc0458a6da"
+  },
+  "bundle": {
+    "name": "Mango.app",
+    "kind": "macos-app",
+    "payload_bytes": 530043720,
+    "files": 15150,
+    "manifest_sha256": "9e6585f2b5c1e1b875066d9d44268a899916f14124701f7e27968c2d7e1141bb"
+  },
+  "signing": {
+    "status": "ad-hoc",
+    "method": "ad-hoc",
+    "authority": null,
+    "identity": "not set",
+    "bundle_id": "com.keivalya.mango",
+    "timestamped": false,
+    "hardened_runtime": false,
+    "gatekeeper": "unchecked",
+    "notarized": false,
+    "stapled": false,
+    "artifact_sha256": "9e6585f2b5c1e1b875066d9d44268a899916f14124701f7e27968c2d7e1141bb"
+  },
+  "update_probe": "sealed-copy",
+  "project_parity": {
+    "candidate": "001-3b754c55ce0b",
+    "manifest_sha256": "3b754c55ce0b5b3dd780b9036671a5038fc1e074eb57ca6e47c5a52fa9556cd8",
+    "archive_sha256": "9816858a2cf632195262bbde31746219f383907c54d6c75a3bb2fa20a3e8328d",
+    "step_sha256": "47b3c5a4757d8455f76dc8a6fc3930c9a5b1c678b28c3bade1471f7426a4dd79",
+    "offline_sha256": "8ecd4937fcd7c9e1c0ba607f3777e82665f32107b7412f1ed2d90a7dac055b4e",
+    "matched": true
+  },
+  "browser_fallback": "mango studio",
+  "platform_matrix": {
+    "Darwin": "passed",
+    "Linux": "untested",
+    "Windows": "untested"
+  },
+  "steps": [
+    {
+      "step": "clean_install",
+      "ok": true,
+      "seconds": 9.94,
+      "detail": "installed Mango.app, signing=ad-hoc"
+    },
+    {
+      "step": "create_and_approve",
+      "ok": true,
+      "seconds": 12.68,
+      "detail": "001-3b754c55ce0b · archive 9816858a2cf6"
+    },
+    {
+      "step": "upgrade",
+      "ok": true,
+      "seconds": 13.59,
+      "detail": "sealed copy active (9e6585f2b5c1), project preserved"
+    },
+    {
+      "step": "failed_update_tampered",
+      "ok": true,
+      "seconds": 7.25,
+      "detail": "tampered update refused before swap; v2 untouched"
+    },
+    {
+      "step": "failed_update_health_rollback",
+      "ok": true,
+      "seconds": 13.51,
+      "detail": "post-swap failure auto-rolled back to v2 cleanly"
+    },
+    {
+      "step": "rollback",
+      "ok": true,
+      "seconds": 6.58,
+      "detail": "restored v1 (9e6585f2b5c1), project verified"
+    },
+    {
+      "step": "uninstall",
+      "ok": true,
+      "seconds": 0.84,
+      "detail": "removed Mango.app, .mango-install.json; project untouched"
+    },
+    {
+      "step": "cli_reopen_parity",
+      "ok": true,
+      "seconds": 1.08,
+      "detail": "CLI verified 001-3b754c55ce0b and archive 9816858a2cf6"
+    },
+    {
+      "step": "browser_fallback",
+      "ok": true,
+      "seconds": 0.09,
+      "detail": "browser Studio served 001-3b754c55ce0b after desktop uninstall"
+    }
+  ],
+  "installer": null,
+  "installation": {
+    "method": "app-copy",
+    "version": "0.3.1",
+    "binary": "Contents/MacOS/mango-desktop",
+    "runtime": "Contents/Resources/runtime",
+    "cad_verified": true
+  }
+}

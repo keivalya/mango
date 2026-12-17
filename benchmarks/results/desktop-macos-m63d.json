@@ -1,0 +1,111 @@
+{
+  "format_version": 1,
+  "outcome": "pass",
+  "system": "Darwin",
+  "machine": "arm64",
+  "previous": {
+    "version": "0.3.0",
+    "wheel": {
+      "name": "mango_robotics-0.3.0-py3-none-any.whl",
+      "sha256": "7716c955664d6181ca23c9d800671f20534218e380e97971303cfe9086151a08"
+    },
+    "installer": null,
+    "signing": {
+      "status": "ad-hoc",
+      "method": "ad-hoc",
+      "authority": null,
+      "identity": "not set",
+      "bundle_id": "com.keivalya.mango",
+      "timestamped": false,
+      "hardened_runtime": false,
+      "gatekeeper": "unchecked",
+      "notarized": false,
+      "stapled": false,
+      "artifact_sha256": "c2849ea22a9af5166e660abb45149a6f319b8ed6bfddabec1939d7b681fb45f1"
+    },
+    "source_revision": {
+      "commit": "dd08f8c8026fbd7bc1232af6c6eb4194dc79e2b5",
+      "dirty": true
+    },
+    "bundle": {
+      "name": "Mango.app",
+      "kind": "macos-app",
+      "manifest_sha256": "c2849ea22a9af5166e660abb45149a6f319b8ed6bfddabec1939d7b681fb45f1",
+      "files": 15150,
+      "payload_bytes": 530043688
+    },
+    "update_probe": "sealed-copy"
+  },
+  "target": {
+    "version": "0.3.1",
+    "wheel": {
+      "name": "mango_robotics-0.3.1-py3-none-any.whl",
+      "sha256": "1ecaaa8a5359cca6c6e5cb0c57d2722675b3ac8e0e928d8fd5a652cc0458a6da"
+    },
+    "installer": null,
+    "signing": {
+      "status": "ad-hoc",
+      "method": "ad-hoc",
+      "authority": null,
+      "identity": "not set",
+      "bundle_id": "com.keivalya.mango",
+      "timestamped": false,
+      "hardened_runtime": false,
+      "gatekeeper": "unchecked",
+      "notarized": false,
+      "stapled": false,
+      "artifact_sha256": "9e6585f2b5c1e1b875066d9d44268a899916f14124701f7e27968c2d7e1141bb"
+    },
+    "source_revision": {
+      "commit": null,
+      "dirty": null
+    },
+    "bundle": {
+      "name": "Mango.app",
+      "kind": "macos-app",
+      "manifest_sha256": "9e6585f2b5c1e1b875066d9d44268a899916f14124701f7e27968c2d7e1141bb",
+      "files": 15150,
+      "payload_bytes": 530043720
+    }
+  },
+  "project_parity": {
+    "candidate": "001-8ea6f247d48d",
+    "manifest_sha256": "8ea6f247d48d0d4052814dd8dd307477ca8b3641ae2cd271954481e538caf151",
+    "archive_sha256": "b034e48198c8c2dd64894e209d5de0087483db712ab74fd1cb12bdbdde458e22",
+    "step_sha256": "36ab079d030f734561179f0780623fa3964b2963e6fc1f4b568b4d4f8d709bed",
+    "matched": true
+  },
+  "steps": [
+    {
+      "step": "baseline",
+      "version": "0.3.0",
+      "project_sha256": "85efa88298379af2ef09f5078e6723827e9816a64a7ec32753609d55dd7b14a1",
+      "draft_sha256": "ea3082a111b667c19b4c019e13f64443890c1402f7eb91a9a28a6c2b8c91a74e"
+    },
+    {
+      "step": "automatic_rollback",
+      "version": "0.3.0",
+      "project_sha256": "85efa88298379af2ef09f5078e6723827e9816a64a7ec32753609d55dd7b14a1",
+      "draft_sha256": "ea3082a111b667c19b4c019e13f64443890c1402f7eb91a9a28a6c2b8c91a74e"
+    },
+    {
+      "step": "upgrade",
+      "version": "0.3.1",
+      "project_sha256": "85efa88298379af2ef09f5078e6723827e9816a64a7ec32753609d55dd7b14a1",
+      "draft_sha256": "92282d6e834d7a146dbf572b35e838d3ee87e12e201f70ff979a4a5b37417526"
+    },
+    {
+      "step": "manual_rollback",
+      "version": "0.3.0",
+      "project_sha256": "85efa88298379af2ef09f5078e6723827e9816a64a7ec32753609d55dd7b14a1",
+      "draft_sha256": "92282d6e834d7a146dbf572b35e838d3ee87e12e201f70ff979a4a5b37417526"
+    },
+    {
+      "step": "reupgrade",
+      "version": "0.3.1",
+      "project_sha256": "85efa88298379af2ef09f5078e6723827e9816a64a7ec32753609d55dd7b14a1",
+      "draft_sha256": "92282d6e834d7a146dbf572b35e838d3ee87e12e201f70ff979a4a5b37417526"
+    }
+  ],
+  "uninstall_preserved_data": true
+}

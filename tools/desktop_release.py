@@ -521,6 +521,18 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
     return report
 
 
+def check_installed_copy(app_path: Path, system: str, version: str, evidence: dict) -> None:
+    """Recheck the copy at the swap destination before accepting it."""
+    if system == "Darwin" and evidence["status"] in ("signed", "ad-hoc"):
+        signature = trust.mac_signature(app_path)
+        if signature["status"] != evidence["status"]:
+            raise ReleaseError("Mac app seal changed during installation")
+        if evidence.get("stapled"):
+            trust.check_developer_id(signature, evidence["identity"])
+            trust.run_tool("xcrun", "stapler", "validate", app_path)
+    build_desktop.check_installation(app_path, system, version, load_cad=False)
+
+
 def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, evidence: dict) -> dict:
     system = platform.system()
     spec = build_desktop.platform_spec(system)
@@ -556,14 +568,7 @@ def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, ev
         print(f"  pass  {name}" + (f"  ·  {detail}" if detail else ""), flush=True)
 
     def health_check(app_path: Path) -> None:
-        if sealed and system == "Darwin":
-            signature = trust.mac_signature(app_path)
-            if signature["status"] != evidence["status"]:
-                raise ReleaseError("Mac app seal changed during installation")
-            if evidence.get("stapled"):
-                trust.check_developer_id(signature, evidence["identity"])
-                trust.run_tool("xcrun", "stapler", "validate", app_path)
-        build_desktop.check_installation(app_path, system, manifest["version"], load_cad=False)
+        check_installed_copy(app_path, system, manifest["version"], evidence)
 
     def update_source(label):
         # Adding a test marker invalidates a sealed app. Exercise the same swap and
@@ -864,6 +869,9 @@ def main(argv=None) -> int:
     check.add_argument("reports", type=Path, nargs="+")
     check.add_argument("--native", type=Path, action="append", default=[], help="native exports report, once per OS")
     check.add_argument("--wheel", type=Path)
+    check.add_argument("--upgrade", type=Path, action="append", default=[], help="cross-version report, once per OS")
+    check.add_argument("--previous-wheel", type=Path, help="original wheel for the previously shipped desktop")
+    check.add_argument("--first-release", action="store_true", help="declare there is no prior desktop release")
     check.add_argument("--require-signed", action="store_true")
     check.add_argument("--trust", type=Path, help="public publisher policy for signed qualification")
 
@@ -888,9 +896,13 @@ def main(argv=None) -> int:
         wheel_hash = smoke.sha256(args.wheel) if args.wheel else None
         loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
         native = [json.loads(p.read_text(encoding="utf-8")) for p in args.native]
+        upgrades = [json.loads(p.read_text(encoding="utf-8")) for p in args.upgrade]
+        previous_hash = smoke.sha256(args.previous_wheel) if args.previous_wheel else None
     except (ValueError, OSError) as exc:
         parser.exit(1, f"Could not read qualification evidence. {exc}\n")
     result = qualify_desktop(loaded, native_reports=native, wheel_sha256=wheel_hash,
+                             upgrade_reports=upgrades, previous_wheel_sha256=previous_hash,
+                             first_release=args.first_release,
                              require_signed=args.require_signed, policy=policy)
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "ready" else 1

@@ -144,16 +144,19 @@ def stage_runtime(runtime: Path, wheel: Path, *, system: str | None = None) -> N
     check_runtime(runtime, load_cad=False, system=target)
 
 
-def check_runtime(runtime: Path, *, load_cad: bool = True, system: str | None = None) -> None:
+def check_runtime(runtime: Path, *, load_cad: bool = True, system: str | None = None,
+                  expected_version: str | None = None) -> None:
     exe = runtime_python(runtime, system=system)
     subprocess.run(
         [exe, "-IB", "-c",
          "from mango import desktop, desktop_jobs, dimensions, motor_playback, providers; "
          "import sys; from pathlib import Path; from importlib.util import find_spec; "
+         "from importlib.metadata import version; "
+         "assert not sys.argv[1] or version('mango-robotics') == sys.argv[1], 'Private Mango version mismatch'; "
          "assert Path(sys.prefix).resolve() == Path.cwd().resolve(); "
          "assert all(Path(find_spec(m).origin).is_relative_to(sys.prefix) "
          "for m in ('mango', 'build123d', 'PIL')); "
-         + ("import build123d, PIL.Image" if load_cad else "")],
+         + ("import build123d, PIL.Image" if load_cad else ""), expected_version or ""],
         check=True, cwd=runtime, timeout=420,
     )
 
@@ -170,7 +173,7 @@ def check_installation(root: Path, system: str, version: str, *, load_cad: bool 
                             check=True, timeout=15, cwd=root)
     if result.stdout.strip() != f"mango-desktop {version}":
         raise ValueError(f"Installed desktop version mismatch, expected {version}")
-    check_runtime(runtime.resolve(), load_cad=load_cad, system=system)
+    check_runtime(runtime.resolve(), load_cad=load_cad, system=system, expected_version=version)
 
 
 def check_wheel_payload(wheel: Path, hashes: dict, system: str) -> None:

@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 if not __package__:
@@ -37,33 +38,42 @@ def check_exports(folder, expected):
         raise release.ReleaseError("Unexpected files or unfinished transfers in the export folder")
 
 
-def approved_files(bundle, project, env, system):
-    """Reopen in a new service. Reverify approval before comparing the three files."""
+@contextmanager
+def edit_service(bundle, project, env, system):
+    """Open a fresh packaged service and stop it even if an assertion fails."""
     child, url = release._spawn_desktop_service(
         bundle, {"mode": "edit", "project": str(project)}, env, system=system
     )
     try:
-        def read(route, **kwargs):
+        def request(route, *, expected=200, **kwargs):
             status, data = release._http_call(url, route, **kwargs)
-            if status != 200:
+            if status != expected:
                 raise release.ReleaseError(f"Could not verify {route} (HTTP {status})")
             return data
-
-        summary = read("latest/summary")
-        candidate = summary["candidate"]
-        if not isinstance(candidate, str) or not candidate.startswith("001-") or summary["decision"]["state"] != "approved":
-            raise release.ReleaseError("Expected an approved first run")
-        token = read("jobs/session")["token"]
-        files = {"assembly.step": read("001/assembly.step")}
-        for name, operation in (("v001.zip", "bundle"), ("v001.html", "offline")):
-            files[name] = read(f"jobs/{operation}", body={"candidate": candidate}, token=token)
-        if any(not content for content in files.values()):
-            raise release.ReleaseError("Empty source artifact")
-        if any((project / name).exists() for name in files):
-            raise release.ReleaseError("An export was written into the project")
-        return candidate, {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+        yield request
     finally:
         release._stop_service(child)
+
+
+def read_approved_files(request, project, token):
+    summary = request("latest/summary")
+    candidate = summary["candidate"]
+    if not isinstance(candidate, str) or not candidate.startswith("001-") or summary["decision"]["state"] != "approved":
+        raise release.ReleaseError("Expected an approved first run")
+    files = {"assembly.step": request("001/assembly.step")}
+    for name, operation in (("v001.zip", "bundle"), ("v001.html", "offline")):
+        files[name] = request(f"jobs/{operation}", body={"candidate": candidate}, token=token)
+    if any(not content for content in files.values()):
+        raise release.ReleaseError("Empty source artifact")
+    if any((project / name).exists() for name in files):
+        raise release.ReleaseError("An export was written into the project")
+    return candidate, {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+
+
+def approved_files(bundle, project, env, system):
+    """Reopen in a new service. Reverify approval before comparing the three files."""
+    with edit_service(bundle, project, env, system) as request:
+        return read_approved_files(request, project, request("jobs/session")["token"])
 
 
 def copy_fixture(lifecycle, manifest, project):
@@ -78,7 +88,8 @@ def copy_fixture(lifecycle, manifest, project):
             or report["wheel"]["sha256"] != manifest["wheel"]["sha256"]):
         raise release.ReleaseError("Use the successful release check for this exact build")
     source = release.fixture_project(lifecycle)
-    if source.is_symlink() or any(path.is_symlink() for path in source.rglob("*")):
+    linked = build_desktop.installers.is_link
+    if linked(source) or any(linked(path) for path in source.rglob("*")):
         raise release.ReleaseError("Expected a local fixture without links")
     shutil.copytree(source, project)
     parity = report["project_parity"]
