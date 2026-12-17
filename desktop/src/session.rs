@@ -110,7 +110,7 @@ pub fn allowed(root: &Url, target: &Url) -> bool {
 
 pub fn download(root: &Url, target: &Url, editing: bool) -> bool {
     // Verified exports are generated in the current Studio page as object URLs.
-    allowed(root, target)
+    (root != target && allowed(root, target))
         || (editing && target.scheme() == "blob" && target.origin() == root.origin())
 }
 
@@ -147,7 +147,9 @@ pub fn export_destination(project: &Path, chosen: &Path) -> Result<PathBuf, &'st
         .file_name()
         .filter(|n| !n.is_empty() && *n != "." && *n != "..")
         .ok_or("Choose a valid filename.")?;
-    let parent = chosen.parent().ok_or("Choose a local destination folder.")?;
+    let parent = chosen
+        .parent()
+        .ok_or("Choose a local destination folder.")?;
     let canonical_parent =
         std::fs::canonicalize(parent).map_err(|_| "Choose an existing destination folder.")?;
     let project_dir = if project.is_file() {
@@ -184,7 +186,9 @@ impl Session {
     ) -> Result<(Self, BufReader<ChildStdout>), Failure> {
         let path = project.to_str().ok_or(Failure::Project)?;
         let request = match mode {
-            Mode::Create => serde_json::to_vec(&serde_json::json!({"mode": "create", "project": path})),
+            Mode::Create => {
+                serde_json::to_vec(&serde_json::json!({"mode": "create", "project": path}))
+            }
             Mode::Edit => serde_json::to_vec(&serde_json::json!({"mode": "edit", "project": path})),
             Mode::Review => serde_json::to_vec(path),
         }
@@ -270,6 +274,7 @@ mod tests {
     #[test]
     fn only_editor_downloads_can_use_local_blobs() {
         let root = endpoint(ROOT).unwrap();
+        assert!(!download(&root, &root, true));
         let export = Url::parse("blob:http://127.0.0.1:44123/resource").unwrap();
         let other = Url::parse("blob:http://127.0.0.1:40000/resource").unwrap();
         assert!(download(&root, &export, true));

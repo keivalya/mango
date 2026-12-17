@@ -440,6 +440,21 @@ def _install_fixture_cli(bin_dir: Path, python_exe: Path) -> Path:
     return cli
 
 
+def fixture_environment(home: Path, bin_dir: Path, python_exe: Path, *, interactive=False) -> dict:
+    """Pin release requests to the local fixture. Blank GUI tests need no provider."""
+    cli = _install_fixture_cli(bin_dir, python_exe)
+    env = _clean_env(home, bin_dir)
+    resolved = shutil.which(cli.stem, path=env["PATH"])
+    if not resolved or Path(resolved) != cli:
+        raise ReleaseError("Could not isolate the local fixture")
+    env["MANGO_PROVIDER"] = "offline" if interactive else cli.stem
+    return env
+
+
+def fixture_project(workdir: Path) -> Path:
+    return workdir / "Projects" / "Mángo Clean Account Release" / "Deep Folder" / "Desktop Robot"
+
+
 def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path) -> dict:
     """Execute the full clean-account M6.3 desktop lifecycle and return a structured report."""
     bundle = bundle.resolve(strict=True)
@@ -454,21 +469,21 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
     workdir.mkdir(parents=True, exist_ok=True)
     home = workdir / "clean-home"
     apps = workdir / "Applications"
-    projects = workdir / "Projects" / "Mángo Clean Account Release" / "Deep Folder"
+    project = fixture_project(workdir)
     bin_dir = workdir / "fixture-bin"
     staging = workdir / "release-staging"
-    for folder in (home, apps, projects, bin_dir, staging):
+    for folder in (home, apps, project.parent, bin_dir, staging):
         folder.mkdir(parents=True, exist_ok=True)
 
-    env = _clean_env(home, bin_dir)
+    installed = apps / manifest["bundle"]["name"]
+    py_exe = build_desktop.runtime_python(installed / spec["runtime_rel"], system=system)
+    env = fixture_environment(home, bin_dir, py_exe)
     steps = []
     facts = {
         "candidate": None,
         "manifest_sha256": None,
         "archive_sha256": None,
     }
-    project = projects / "Desktop Robot"
-    installed = apps / manifest["bundle"]["name"]
 
     def record(name, action):
         started = time.monotonic()
@@ -514,8 +529,6 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
         record("clean_install", step_install)
 
         def step_create_and_approve():
-            py_exe = build_desktop.runtime_python(installed / spec["runtime_rel"], system=system)
-            _install_fixture_cli(bin_dir, py_exe)
             child, url = _spawn_desktop_service(installed, {"mode": "create", "project": str(project)}, env, system=system)
             try:
                 if project.exists():

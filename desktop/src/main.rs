@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod exports;
 mod session;
 #[cfg(all(feature = "smoke", debug_assertions))]
 mod smoke;
@@ -16,7 +17,7 @@ use std::{
 };
 use tauri::{
     menu::{Menu, MenuItem, SubmenuBuilder},
-    webview::{DownloadEvent, NewWindowResponse},
+    webview::NewWindowResponse,
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
 };
 
@@ -24,6 +25,7 @@ use tauri::{
 struct Host {
     active: Mutex<Option<Session>>,
     opening: AtomicBool,
+    exports: Mutex<exports::Pending>,
 }
 
 enum Selection {
@@ -228,13 +230,7 @@ fn navigate(app: &AppHandle, target: &Url) -> bool {
 }
 
 fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let create = MenuItem::with_id(
-        app,
-        "new-project",
-        "New Design…",
-        true,
-        Some("CmdOrCtrl+N"),
-    )?;
+    let create = MenuItem::with_id(app, "new-project", "New Design…", true, Some("CmdOrCtrl+N"))?;
     let folder = MenuItem::with_id(
         app,
         "folder",
@@ -335,72 +331,7 @@ fn main() {
                 .disable_drag_drop_handler()
                 .on_navigation(move |url| navigate(&handle, url))
                 .on_new_window(|_, _| NewWindowResponse::Deny)
-                .on_download(|view, event| match event {
-                    DownloadEvent::Requested { url, destination } => {
-                        let project = {
-                            let host = view.state::<Host>();
-                            let active = host.active.lock().unwrap();
-                            let Some(session) = active.as_ref() else {
-                                return false;
-                            };
-                            if !session::download(&session.root, &url, session.editable()) {
-                                return false;
-                            }
-                            session.project.clone()
-                        };
-                        let filename = session::export_filename(&url, destination);
-                        let mut dialog = rfd::FileDialog::new()
-                            .set_title("Save export")
-                            .set_file_name(&filename);
-                        #[cfg(not(target_os = "macos"))]
-                        {
-                            dialog = dialog.set_parent(&view.window());
-                        }
-                        if let Some(dir) = destination.parent().filter(|p| p.is_dir()) {
-                            dialog = dialog.set_directory(dir);
-                        }
-                        let Some(chosen) = dialog.save_file() else {
-                            return false;
-                        };
-                        match session::export_destination(&project, &chosen) {
-                            Ok(target) => {
-                                #[cfg(target_os = "macos")]
-                                if let Ok(meta) = std::fs::symlink_metadata(&target) {
-                                    if !meta.file_type().is_file()
-                                        || std::fs::remove_file(&target).is_err()
-                                    {
-                                        rfd::MessageDialog::new()
-                                            .set_title("Mango")
-                                            .set_description(
-                                                "Could not replace the selected file. Choose a new filename.",
-                                            )
-                                            .show();
-                                        return false;
-                                    }
-                                }
-                                *destination = target;
-                                true
-                            }
-                            Err(reason) => {
-                                rfd::MessageDialog::new()
-                                    .set_title("Mango")
-                                    .set_description(reason)
-                                    .show();
-                                false
-                            }
-                        }
-                    }
-                    DownloadEvent::Finished { success: false, .. } => {
-                        rfd::MessageDialog::new()
-                            .set_title("Mango")
-                            .set_description(
-                                "Could not save the exported file. Choose another location and try again.",
-                            )
-                            .show();
-                        true
-                    }
-                    _ => true,
-                })
+                .on_download(exports::handle)
                 .build()?
                 .set_focus()?;
             #[cfg(all(feature = "smoke", debug_assertions))]
@@ -412,9 +343,8 @@ fn main() {
                     if first == "--edit" {
                         open(
                             app.handle(),
-                            args.next().map_or(Selection::Edit, |p| {
-                                Selection::Path(p.into(), Mode::Edit)
-                            }),
+                            args.next()
+                                .map_or(Selection::Edit, |p| Selection::Path(p.into(), Mode::Edit)),
                         );
                     } else if first == "--new" {
                         open(
@@ -434,8 +364,10 @@ fn main() {
         .expect("Could not initialize Mango");
     app.run(|app, event| {
         if let RunEvent::Exit = event {
-            let active = app.state::<Host>().active.lock().unwrap().take();
+            let host = app.state::<Host>();
+            let active = host.active.lock().unwrap().take();
             drop(active);
+            host.exports.lock().unwrap().clear();
         }
     });
 }

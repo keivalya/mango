@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "system": "Darwin",
+  "machine": "arm64",
+  "version": "0.3.0",
+  "bundle_sha256": "fb52a0ff1a804d429447969e7fb1fadbacbc349bd8e5d3319a80bf391c91981d",
+  "wheel_sha256": "7716c955664d6181ca23c9d800671f20534218e380e97971303cfe9086151a08",
+  "candidate": "001-c6f91f72cd15",
+  "verified_exports": {
+    "assembly.step": "427358496477141cce86568aba2b6a6be8c6a339ce19c07bfdeba8288757060c",
+    "v001.zip": "a0d3d0a42b5405b183c662a4315156d50a78d93e988f3727f7b53f9da3c53d1f",
+    "v001.html": "54692a5746918d11b35a7bcd2ae452a895294a9109a0e2eda10e2bb78d5ef22c"
+  },
+  "source": "approved release fixture"
+}

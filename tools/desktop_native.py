@@ -1,0 +1,157 @@
+"""Exercise native pickers in a packaged Mango window, then audit the saved files.
+
+    python tools/desktop_native.py PATH_TO_APP RELEASE_WORKDIR
+
+The operator uses the real native dialogs. Only independently checked results
+are recorded in the report. This check never submits a prompt. It reuses an
+approved local fixture from the matching desktop release verification.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools import build_desktop, desktop_release as release, smoke
+
+
+def check_exports(folder, expected):
+    """Reject incomplete saves, leftover partials and unexpected replacements."""
+    actual = {path.name: path for path in folder.iterdir()}
+    for name, digest in expected.items():
+        path = actual.pop(name, None)
+        if path is None or path.is_symlink() or not path.is_file():
+            raise release.ReleaseError(f"Missing regular export {name}")
+        if smoke.sha256(path) != digest:
+            raise release.ReleaseError(f"Export differs from approved run: {name}")
+    if actual:
+        raise release.ReleaseError("Unexpected files or unfinished transfers in the export folder")
+
+
+def approved_files(bundle, project, env, system):
+    """Reopen in a new service. Reverify approval before comparing the three files."""
+    child, url = release._spawn_desktop_service(
+        bundle, {"mode": "edit", "project": str(project)}, env, system=system
+    )
+    try:
+        def read(route, **kwargs):
+            status, data = release._http_call(url, route, **kwargs)
+            if status != 200:
+                raise release.ReleaseError(f"Could not verify {route} (HTTP {status})")
+            return data
+
+        summary = read("latest/summary")
+        candidate = summary["candidate"]
+        if not isinstance(candidate, str) or not candidate.startswith("001-") or summary["decision"]["state"] != "approved":
+            raise release.ReleaseError("Expected an approved first run")
+        token = read("jobs/session")["token"]
+        files = {"assembly.step": read("001/assembly.step")}
+        for name, operation in (("v001.zip", "bundle"), ("v001.html", "offline")):
+            files[name] = read(f"jobs/{operation}", body={"candidate": candidate}, token=token)
+        if any(not content for content in files.values()):
+            raise release.ReleaseError("Empty source artifact")
+        if any((project / name).exists() for name in files):
+            raise release.ReleaseError("An export was written into the project")
+        return candidate, {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+    finally:
+        release._stop_service(child)
+
+
+def copy_fixture(lifecycle, manifest, project):
+    report = json.loads((lifecycle / "desktop-release-report.json").read_text(encoding="utf-8"))
+    if (report["format_version"] != release.REPORT_FORMAT
+            or report["outcome"] != "pass" or report["project_parity"]["matched"] is not True
+            or report["bundle"]["manifest_sha256"] != manifest["bundle"]["manifest_sha256"]
+            or report["wheel"]["sha256"] != manifest["wheel"]["sha256"]):
+        raise release.ReleaseError("Use the successful release check for this exact build")
+    source = release.fixture_project(lifecycle)
+    if source.is_symlink() or any(path.is_symlink() for path in source.rglob("*")):
+        raise release.ReleaseError("Expected a local fixture without links")
+    shutil.copytree(source, project)
+    parity = report["project_parity"]
+    if (smoke.sha256(project / "releases/v001.zip") != parity["archive_sha256"]
+            or smoke.sha256(project / "runs/001/manifest.json") != parity["manifest_sha256"]):
+        raise release.ReleaseError("The release fixture changed")
+    return parity["candidate"]
+
+
+def run(bundle, lifecycle, work):
+    system = platform.system()
+    spec = build_desktop.platform_spec(system)
+    manifest = json.loads(bundle.with_name(bundle.name + ".release.json").read_text(encoding="utf-8"))
+    binary = bundle / spec["binary_rel"]
+    if not binary.is_file():
+        raise release.ReleaseError("This check needs a runnable native bundle")
+    if release.verify_bundle(bundle, manifest):
+        raise release.ReleaseError("The bundle does not match its release manifest")
+
+    home, bin_dir, exports = (work / name for name in ("home", "bin", "exports"))
+    for folder in (home, bin_dir, exports):
+        folder.mkdir(mode=0o700)
+    project = work / "Robot"
+    expected = copy_fixture(lifecycle, manifest, project)
+    (exports / "v001.zip").write_bytes(b"Replace this disposable file")
+    python = build_desktop.runtime_python(bundle / spec["runtime_rel"], system=system)
+    env = release.fixture_environment(home, bin_dir, python, interactive=True)
+    if system == "Linux":
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"):
+            if key in os.environ:
+                env[key] = os.environ[key]
+
+    candidate, digests = approved_files(bundle, project, env, system)
+    if candidate != expected:
+        raise release.ReleaseError("The approved candidate changed")
+    print(f"""Native desktop check
+1. Cancel New design once, then choose {work / 'new-robot'}
+2. Check for Set up in the empty composer. Do not submit a prompt.
+3. Cancel Edit Project once, then use it to open {project}
+4. In Files, cancel a ZIP save and try saving into the project.
+5. Save the ZIP, offline review and STEP in {exports}
+   Keep the suggested filenames and replace the disposable ZIP. Quit Mango.""", flush=True)
+    subprocess.run([str(binary)], cwd=work, env=env, check=True)
+    if (work / "new-robot").exists():
+        raise release.ReleaseError("The empty composer reserved a project folder")
+    check_exports(exports, digests)
+    if approved_files(bundle, project, env, system) != (candidate, digests):
+        raise release.ReleaseError("The approved run changed during export")
+    if release.verify_bundle(bundle, manifest):
+        raise release.ReleaseError("Bundle changed during the native check")
+    return {
+        "format_version": 1,
+        "system": system,
+        "machine": platform.machine(),
+        "version": manifest["version"],
+        "bundle_sha256": manifest["bundle"]["manifest_sha256"],
+        "wheel_sha256": manifest["wheel"]["sha256"],
+        "candidate": candidate,
+        "verified_exports": digests,
+        "source": "approved release fixture",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("lifecycle", type=Path)
+    args = parser.parse_args()
+    work = Path(tempfile.mkdtemp(prefix="mango-native-")).resolve()
+    try:
+        report = run(args.bundle.resolve(strict=True), args.lifecycle.resolve(strict=True), work)
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, release.ReleaseError) as exc:
+        parser.exit(1, f"Native check failed. {exc}\nWorkspace: {work}\n")
+    path = work / "native-exports.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"Verified {report['candidate']} and all three exports. Report saved at {path}")
+
+
+if __name__ == "__main__":
+    main()

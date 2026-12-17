@@ -23,6 +23,8 @@ Choose **Edit project…** to continue a design started in the CLI or Studio. A 
 
 Canceling a picker or selecting an unsupported project leaves the current project open. Custom Python models remain review-only. Generated designs support conversational changes. Doodle supports its existing demo actions, including component changes on compatible drive projects. Exporting an approved ZIP, offline review or draft artifact opens a native Save dialog and refuses destinations inside the active project folder so saved runs and approvals stay unchanged.
 
+If you choose **Replace**, Mango keeps the original until the download finishes. If someone changes the destination during the transfer, choose a new filename and try again.
+
 ### Move between the app and the terminal
 
 1. Open the same folder in either tool. No import or copy is needed. Opening the editor never starts a provider request. If another writer has the folder, wait for it to finish or stop it first.
@@ -124,6 +126,30 @@ For M6.2B, the native smoke host with the packaged runtime drew the 288,439-face
 
 The packaged service resumed an inspection cart, restored draft text after a restart, applied one edit and reopened the same run 002 in the CLI. Both provider replies came from a local fixture. On a separate Power copy, desktop and CLI matched candidate `006-f4a43ba0ff71`, controller input `inputs-8fccadb57ef9`, 61 verification files and the approved ZIP byte for byte. Repeat on disposable project copies. Check wrong-session tokens, stale edits, concurrent writers, process loss, restart after publication and the absence of new bytecode files inside the app.
 
+### Native Save checks (M6.3A)
+
+On 16 December 2026 the packaged macOS arm64 app passed [nine release checks](../benchmarks/results/desktop-macos-m63a.json). A [separate native check](../benchmarks/results/desktop-macos-native.json) verified all three files from approved run `001-c6f91f72cd15`. Both reports identify the same unsigned bundle and wheel. The test used a disposable home on an existing Mac account.
+
+Use a fresh work directory outside the repository. Keep the default report in that directory. Close other Mango windows first so that you see the test session. The second command opens an interactive window with a copy of the approved fixture.
+
+```sh
+app=desktop/target/release/bundle/macos/Mango.app
+work=$(mktemp -d)
+export UV_OFFLINE=1
+.venv/bin/python -IB tools/desktop_release.py verify "$app" "$app.release.json" \
+  /tmp/mango-dist/mango_robotics-0.3.0-py3-none-any.whl --workdir "$work"
+.venv/bin/python -IB tools/desktop_native.py "$app" "$work"
+```
+
+1. Cancel **New Design** once. Choose the printed destination on the second try. The blank composer should show **Set up**. If it names a provider, quit and check the test session. Leave the prompt empty.
+2. Cancel **Edit Project** once. Reopen the printed `Robot` folder for editing. Choose **Files** in the approved design.
+3. Cancel a ZIP save. Try saving inside `Robot`. Dismiss the warning and check that **Files** remains available.
+4. In the printed `exports` directory, replace the disposable ZIP and save the offline review and STEP model. Keep the suggested names. Quit Mango.
+
+The checker compares each export against a fresh service reading the approved run, checks for extra files, and verifies the app bundle again. It prints the path to `native-exports.json` on success. Record picker behavior separately. File hashes alone cannot show how a dialog responded.
+
+The [native handler](../desktop/src/exports.rs) stages each transfer in a private directory on the destination volume. It checks the original file’s metadata before replacing it. New files use a hard link to avoid overwriting a file created during the download. Use a local volume with hard-link support. A forced process termination can leave a hidden `.mango-export-*` directory. Normal quit, canceled transfers and failed writes clean up the staged file.
+
 ## M6.1 comparison
 
 An Apple M3 Mac with 16 GiB RAM running macOS 26.7.4 opened the same two projects in an AppKit WKWebView and a Playwright-managed Chromium window. Both used a 1120 × 700 viewport, 2× display scale and a 1786 × 896 canvas. The [original six runs](../benchmarks/results/desktop-macos.jsonl) used the wheel from [PR #53](https://github.com/keivalya/mango/pull/53). The [follow-up results](../benchmarks/results/desktop-macos-m61.jsonl) include a diagnostic run on the original loops and 18 paired runs on one new installed wheel.
@@ -191,7 +217,7 @@ Use `--inspect` for hands-on exploration and close each window to continue. Use 
 
 ## Next steps
 
-1. **Interactive clean-account GUI checks.** Exercise the native **New design…**, **Edit project…**, and export Save dialogs interactively on a clean user account, including mixed-display scaling and real provider terminal sign-in flows.
+1. **Remaining Mac checks.** Repeat the native checks under a separate OS account and across displays with different scaling. Keep live provider sign-in separate from offline release testing.
 2. **Native Linux and Windows builds.** Build and verify the `deb` and `nsis` desktop bundles natively with `tools/build_desktop.py` and `tools/desktop_release.py verify`, and repeat the dense scene, memory and package comparisons natively. Investigate image or focus differences and sustained Power p95 draws over the proposed 33 ms budget. Keep browser Studio available while resolving gaps.
 3. **Code signing and notarization.** Sign and notarize macOS (`Developer ID` + Gatekeeper acceptance), sign Windows and Linux artifacts, and re-run `tools/desktop_release.py qualify --require-signed` across all three platforms using the same release wheel.
 4. **Release qualification.** Re-run [native qualification](GUIDE.md#qualify-a-software-release) on the same release wheel and reference archives across macOS, Linux and Windows before claiming multi-platform release readiness.

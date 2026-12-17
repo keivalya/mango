@@ -116,7 +116,7 @@ function approved(section, summary) {
       link.download = "v" + decision.run + extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      status.textContent = "Files verified. Download started.";
+      status.textContent = "Files verified.";
     });
   }
 }
