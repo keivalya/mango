@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools import build_desktop, desktop_release
+from tools import build_desktop, desktop_installers, desktop_release
 
 
 def make_bundle(folder: Path, *, name: str = "Mango.app", version: str = "0.3.0", extra: dict | None = None):
@@ -34,20 +34,42 @@ def make_bundle(folder: Path, *, name: str = "Mango.app", version: str = "0.3.0"
 
 
 def make_report(system: str, wheel_sha: str, *, outcome: str = "pass", signing: dict | None = None):
+    spec = desktop_installers.platform_spec(system)
     return {
         "format_version": desktop_release.REPORT_FORMAT,
         "outcome": outcome,
         "version": "0.3.0",
         "host": {"system": system, "release": "1.0", "machine": "arm64", "python": "3.12.8"},
         "wheel": {"name": "mango_robotics-0.3.0-py3-none-any.whl", "sha256": wheel_sha},
-        "signing": signing or {"status": "signed", "authority": "Developer ID", "notarized": True},
+        "signing": signing or {"status": "signed", "authority": "Developer ID", "notarized": True, "gatekeeper": "accepted"},
+        "bundle": {"name": "Mango.app" if system == "Darwin" else "Mango", "kind": spec["kind"],
+                   "manifest_sha256": "1" * 64, "files": 1000, "payload_bytes": 100000},
+        "installation": desktop_installers.installation_record(system, "0.3.0"),
+        "installer": None if system == "Darwin" else {
+            "name": desktop_installers.installer_name(system, "0.3.0", "arm64"), "sha256": "2" * 64, "bytes": 1000,
+        },
         "project_parity": {
-            "candidate": "001-abcdef012345",
+            "candidate": "001-aaaaaaaaaaaa",
             "manifest_sha256": "a" * 64,
             "archive_sha256": "b" * 64,
+            "step_sha256": "e" * 64,
+            "offline_sha256": "f" * 64,
             "matched": outcome == "pass",
         },
         "steps": [{"step": name, "ok": outcome == "pass", "seconds": 0.1, "detail": ""} for name in desktop_release.REQUIRED_STEPS],
+    }
+
+
+def make_native(report):
+    parity = report["project_parity"]
+    return {
+        "format_version": 1, "source": "approved release fixture",
+        "system": report["host"]["system"], "machine": report["host"]["machine"],
+        "version": report["version"], "candidate": parity["candidate"],
+        "wheel_sha256": report["wheel"]["sha256"], "bundle_sha256": report["bundle"]["manifest_sha256"],
+        "installer_sha256": (report["installer"] or {}).get("sha256"),
+        "verified_exports": {"v001.zip": parity["archive_sha256"], "v001.html": parity["offline_sha256"],
+                             "assembly.step": parity["step_sha256"]},
     }
 
 
@@ -97,6 +119,10 @@ class DesktopReleaseTests(unittest.TestCase):
     def test_signing_inspection_distinguishes_signed_adhoc_and_unsigned(self):
         bundle = self.root / "Mango.app"
         bundle.mkdir()
+        with patch("subprocess.run") as execute:
+            offline = build_desktop.inspect_signing(bundle, system="Darwin", offline=True)
+            self.assertEqual(offline["status"], "unchecked")
+            execute.assert_not_called()
         self.assertEqual(build_desktop.inspect_signing(bundle, system="Linux")["status"], "unsigned")
         self.assertEqual(build_desktop.inspect_signing(bundle, system="Windows")["status"], "unsigned")
 
@@ -205,7 +231,10 @@ class DesktopReleaseTests(unittest.TestCase):
         self.assertTrue(any("notarized" in b for b in unsigned_all["blockers"]), unsigned_all["blockers"])
 
         signed_mac = make_report("Darwin", wheel_sha)
-        ready = desktop_release.qualify_desktop([signed_mac, linux, windows], wheel_sha256=wheel_sha, require_signed=True)
+        reports = [signed_mac, linux, windows]
+        self.assertEqual(desktop_release.qualify_desktop(reports)["status"], "blocked")
+        ready = desktop_release.qualify_desktop(reports, native_reports=list(map(make_native, reports)),
+                                                wheel_sha256=wheel_sha, require_signed=True)
         self.assertEqual(ready["status"], "ready")
         self.assertEqual(ready["untested_platforms"], [])
         self.assertEqual(ready["blockers"], [])
@@ -213,6 +242,51 @@ class DesktopReleaseTests(unittest.TestCase):
         wrong_wheel = desktop_release.qualify_desktop([signed_mac, linux, windows], wheel_sha256="d" * 64)
         self.assertEqual(wrong_wheel["status"], "blocked")
         self.assertTrue(any("different wheel" in b for b in wrong_wheel["blockers"]))
+
+    def test_qualification_rejects_inconsistent_evidence_without_a_reference_wheel(self):
+        reports = [make_report(system, "c" * 64) for system in desktop_release.SYSTEMS]
+        native = list(map(make_native, reports))
+        qualify = desktop_release.qualify_desktop
+        self.assertEqual(qualify(reports, native_reports=native)["status"], "ready")
+        linux = reports[1]
+        for field, value in (("version", "0.4.0"), ("wheel", {**linux["wheel"], "sha256": "a" * 64})):
+            changed = {**linux, field: value}
+            result = qualify([reports[0], changed, reports[2]], native_reports=[native[0], make_native(changed), native[2]])
+            self.assertTrue(any("different" in b for b in result["blockers"]))
+        steps = linux["steps"]
+        for change in [
+            {"steps": steps + steps[:1]}, {"steps": steps[1:]}, {"steps": [None]},
+            {"steps": [{**steps[0], "ok": 1}, *steps[1:]]}, {"steps": None}, {"steps": steps[::-1]},
+            {"project_parity": {**linux["project_parity"], "candidate": "001-wrong"}},
+            {"installer": None}, {"installer": {**linux["installer"], "bytes": -1}},
+            {"installation": {"method": "app-copy"}}, {"format_version": 9}, {"bundle": []},
+        ]:
+            with self.subTest(change=change):
+                result = qualify([reports[0], {**linux, **change}, reports[2]], native_reports=native)
+                self.assertEqual(result["status"], "blocked")
+        for extra in (reports[0], None, {}, [], {"host": []}):
+            self.assertEqual(qualify([*reports, extra], native_reports=native)["status"], "blocked")
+        self.assertEqual(qualify(reports, native_reports=native + native[:1])["status"], "blocked")
+
+    def test_native_export_reports_must_match_every_installed_build_and_file(self):
+        reports = [make_report(system, "c" * 64) for system in desktop_release.SYSTEMS]
+        native = list(map(make_native, reports))
+        windows = native[-1]
+        fields = ("bundle_sha256", "installer_sha256", "wheel_sha256", "version", "machine", "candidate", "source")
+        files = windows["verified_exports"]
+        bad = [{field: "d" * 64} for field in fields] + [
+            {"verified_exports": data} for data in (None, {}, {**files, "extra": "a" * 64},
+                                                   *({**files, name: "0" * 64} for name in files))
+        ]
+        for change in bad:
+            with self.subTest(change=change):
+                result = desktop_release.qualify_desktop(reports, native_reports=[*native[:-1], {**windows, **change}])
+                self.assertEqual(result["status"], "blocked")
+                self.assertEqual(result["native_exports"]["Windows"], "failed")
+        del reports[0]["project_parity"]["offline_sha256"]
+        result = desktop_release.qualify_desktop(reports, native_reports=native)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["native_exports"]["Darwin"], "incomplete")
 
 
 if __name__ == "__main__":

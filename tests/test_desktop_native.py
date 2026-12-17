@@ -45,7 +45,8 @@ class NativeExportTests(unittest.TestCase):
         (self.root / "desktop-release-report.json").write_text(json.dumps(report), encoding="utf-8")
         copied = self.root / "Robot"
         self.assertEqual(native.copy_fixture(self.root, build, copied), parity["candidate"])
-        for change in ({"wheel": {"sha256": "x"}}, {"bundle": {"manifest_sha256": "y"}}):
+        for change in ({"wheel": {"sha256": "x"}}, {"bundle": {"manifest_sha256": "y"}},
+                       {"version": "0.2.0"}, {"platform": {"machine": "other"}}, {"installer": {"sha256": "z"}}):
             with self.assertRaisesRegex(release.ReleaseError, "exact build"):
                 native.copy_fixture(self.root, {**build, **change}, self.root / "wrong")
         archive.write_bytes(b"changed")

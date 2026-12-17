@@ -1,6 +1,6 @@
 """Exercise native pickers in a packaged Mango window, then audit the saved files.
 
-    python tools/desktop_native.py PATH_TO_APP RELEASE_WORKDIR
+    python tools/desktop_native.py APP_OR_INSTALLER RELEASE_WORKDIR
 
 The operator uses the real native dialogs. Only independently checked results
 are recorded in the report. This check never submits a prompt. It reuses an
@@ -70,6 +70,10 @@ def copy_fixture(lifecycle, manifest, project):
     report = json.loads((lifecycle / "desktop-release-report.json").read_text(encoding="utf-8"))
     if (report["format_version"] != release.REPORT_FORMAT
             or report["outcome"] != "pass" or report["project_parity"]["matched"] is not True
+            or report.get("installer") != manifest.get("installer")
+            or report.get("version") != manifest.get("version")
+            or any(report.get("host", {}).get(key) != manifest.get("platform", {}).get(key)
+                   for key in ("system", "machine"))
             or report["bundle"]["manifest_sha256"] != manifest["bundle"]["manifest_sha256"]
             or report["wheel"]["sha256"] != manifest["wheel"]["sha256"]):
         raise release.ReleaseError("Use the successful release check for this exact build")
@@ -85,14 +89,15 @@ def copy_fixture(lifecycle, manifest, project):
 
 
 def run(bundle, lifecycle, work):
+    manifest = json.loads(bundle.with_name(bundle.name + ".release.json").read_text(encoding="utf-8"))
+    with release.verified_installation(bundle, manifest) as installed:
+        return _run_window(installed, manifest, lifecycle, work)
+
+
+def _run_window(bundle, manifest, lifecycle, work):
     system = platform.system()
     spec = build_desktop.platform_spec(system)
-    manifest = json.loads(bundle.with_name(bundle.name + ".release.json").read_text(encoding="utf-8"))
     binary = bundle / spec["binary_rel"]
-    if not binary.is_file():
-        raise release.ReleaseError("This check needs a runnable native bundle")
-    if release.verify_bundle(bundle, manifest):
-        raise release.ReleaseError("The bundle does not match its release manifest")
 
     home, bin_dir, exports = (work / name for name in ("home", "bin", "exports"))
     for folder in (home, bin_dir, exports):
@@ -131,6 +136,7 @@ def run(bundle, lifecycle, work):
         "machine": platform.machine(),
         "version": manifest["version"],
         "bundle_sha256": manifest["bundle"]["manifest_sha256"],
+        "installer_sha256": (manifest.get("installer") or {}).get("sha256"),
         "wheel_sha256": manifest["wheel"]["sha256"],
         "candidate": candidate,
         "verified_exports": digests,
@@ -145,8 +151,8 @@ def main():
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix="mango-native-")).resolve()
     try:
-        report = run(args.bundle.resolve(strict=True), args.lifecycle.resolve(strict=True), work)
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, release.ReleaseError) as exc:
+        report = run(args.bundle.absolute(), args.lifecycle.resolve(strict=True), work)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, release.ReleaseError) as exc:
         parser.exit(1, f"Native check failed. {exc}\nWorkspace: {work}\n")
     path = work / "native-exports.json"
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

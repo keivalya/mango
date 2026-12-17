@@ -2,7 +2,7 @@
 """Verify per-platform desktop install, upgrade, failed-update rollback, uninstall and CLI parity.
 
     python tools/desktop_release.py verify BUNDLE MANIFEST WHEEL [--workdir DIR] [--report FILE]
-    python tools/desktop_release.py qualify REPORT [REPORT ...] [--wheel WHEEL] [--require-signed]
+    python tools/desktop_release.py qualify REPORT ... --native EXPORTS ... [--wheel WHEEL] [--require-signed]
 
 Exercises the packaged desktop runtime in an isolated clean account directory with a local fixture
 provider. Records OS version, architecture, signing status, bundle and wheel digests, and marks
@@ -20,7 +20,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import suppress
+import zipfile
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from http.client import HTTPConnection
 from pathlib import Path
@@ -30,25 +31,14 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 if __package__:
     from . import build_desktop, smoke
+    from .desktop_qualification import REPORT_FORMAT, REQUIRED_STEPS, SYSTEMS, qualify_desktop
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_desktop
     import smoke
+    from desktop_qualification import REPORT_FORMAT, REQUIRED_STEPS, SYSTEMS, qualify_desktop
 
 RECEIPT = ".mango-install.json"
-REPORT_FORMAT = 1
-SYSTEMS = ("Darwin", "Linux", "Windows")
-REQUIRED_STEPS = (
-    "clean_install",
-    "create_and_approve",
-    "upgrade",
-    "failed_update_tampered",
-    "failed_update_health_rollback",
-    "rollback",
-    "uninstall",
-    "cli_reopen_parity",
-    "browser_fallback",
-)
 
 # Valid minimal fixture design used to exercise real local CAD without a provider account.
 FIXTURE_BRIEF = "Make a robot base no more than 80 mm wide."
@@ -140,7 +130,42 @@ def verify_bundle(bundle: Path, manifest: dict) -> list[str]:
         problems.append(f"changed files: {', '.join(changed[:5])}")
     if actual["manifest_sha256"] != expected.get("manifest_sha256"):
         problems.append("bundle manifest digest mismatch")
+    if any(actual[key] != expected.get(key) for key in ("files", "payload_bytes")):
+        problems.append("bundle file count or size mismatch")
     return problems
+
+
+@contextmanager
+def verified_installation(artifact: Path, manifest: dict):
+    """Check a trusted local release manifest before running its installer or app."""
+    system = platform.system()
+    spec = build_desktop.platform_spec(system)
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("version"), str):
+        raise ReleaseError("Invalid Mango release manifest")
+    host = manifest.get("platform")
+    payload = manifest.get("bundle")
+    name = "Mango.app" if system == "Darwin" else "Mango"
+    if (manifest.get("format_version") != build_desktop.MANIFEST_FORMAT or manifest.get("product") != "Mango"
+            or not isinstance(payload, dict) or payload.get("name") != name or payload.get("kind") != spec["kind"]
+            or not isinstance(host, dict) or host.get("system") != system or host.get("machine") != platform.machine()):
+        raise ReleaseError("Expected a Mango release for this operating system and architecture")
+    if build_desktop.installers.is_link(artifact):
+        raise ReleaseError("Expected a local release artifact without links")
+    artifact = artifact.resolve(strict=True)
+    if system == "Darwin":
+        if artifact.name != name or not artifact.is_dir() or manifest.get("installer") is not None:
+            raise ReleaseError("Expected a macOS application bundle")
+    else:
+        arch = build_desktop.installers.architecture(host["machine"])
+        expected = build_desktop.installers.installer_name(system, manifest["version"], arch)
+        if artifact.name != expected or build_desktop.installer_record(artifact) != manifest.get("installer"):
+            raise ReleaseError("Installer name, size or SHA-256 differs from the release manifest")
+    with build_desktop.installers.installed(artifact, system) as root:
+        problems = verify_bundle(root, manifest)
+        if problems:
+            raise ReleaseError("Installed payload does not match the release manifest: " + "; ".join(problems))
+        build_desktop.check_installation(root, system, manifest["version"])
+        yield root
 
 
 def _summary(manifest: dict) -> dict:
@@ -361,6 +386,9 @@ def _clean_env(home: Path, bin_dir: Path) -> dict:
         PATH=os.pathsep.join(folders),
         HOME=str(home),
         USERPROFILE=str(home),
+        APPDATA=str(home / "AppData/Roaming"),
+        LOCALAPPDATA=str(home / "AppData/Local"),
+        PYTHONUTF8="1",
         XDG_CONFIG_HOME=str(home / ".config"),
         XDG_DATA_HOME=str(home / ".local/share"),
         NO_COLOR="1",
@@ -430,7 +458,7 @@ def _install_fixture_cli(bin_dir: Path, python_exe: Path) -> Path:
     script = bin_dir / "codex_fixture.py"
     script.write_text(f"import sys\nprint({FIXTURE_REPLY!r})\n", encoding="utf-8")
     if os.name == "nt":
-        cli.write_text(f'@"{python_exe}" -IB "{script}" %*\r\n', encoding="utf-8")
+        cli.write_text(f'@"{python_exe}" -IB "%~dp0codex_fixture.py"\n', encoding="utf-8")
     else:
         cli.write_text(
             f"#!/bin/sh\nexec {shlex.quote(str(python_exe))} -IB {shlex.quote(str(script))} \"$@\"\n",
@@ -455,16 +483,25 @@ def fixture_project(workdir: Path) -> Path:
     return workdir / "Projects" / "Mángo Clean Account Release" / "Deep Folder" / "Desktop Robot"
 
 
-def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path) -> dict:
+def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path, *, offline=False) -> dict:
     """Execute the full clean-account M6.3 desktop lifecycle and return a structured report."""
-    bundle = bundle.resolve(strict=True)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     wheel = wheel.resolve(strict=True)
+    if wheel.name != manifest["wheel"]["name"] or smoke.sha256(wheel) != manifest["wheel"]["sha256"]:
+        raise ReleaseError("Supplied wheel SHA-256 differs from desktop release manifest")
+    build_desktop.check_wheel_payload(wheel, manifest["bundle"]["file_hashes"], platform.system())
+    if workdir.exists() and any(workdir.iterdir()):
+        raise ReleaseError("Choose an empty release workspace")
+    with verified_installation(bundle, manifest) as installed:
+        report = _verify_payload(installed, manifest, wheel, workdir, offline=offline)
+    report["installer"] = manifest.get("installer")
+    report["installation"] = build_desktop.installers.installation_record(platform.system(), manifest["version"])
+    return report
+
+
+def _verify_payload(bundle: Path, manifest: dict, wheel: Path, workdir: Path, *, offline: bool) -> dict:
     system = platform.system()
     spec = build_desktop.platform_spec(system)
-
-    if smoke.sha256(wheel) != manifest["wheel"]["sha256"]:
-        raise ReleaseError("Supplied wheel SHA-256 differs from desktop release manifest")
 
     workdir.mkdir(parents=True, exist_ok=True)
     home = workdir / "clean-home"
@@ -496,12 +533,7 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
         print(f"  pass  {name}" + (f"  ·  {detail}" if detail else ""), flush=True)
 
     def health_check(app_path: Path) -> None:
-        build_desktop.check_runtime(app_path / spec["runtime_rel"], load_cad=False, system=system)
-        binary = app_path / spec["binary_rel"]
-        if binary.is_file():
-            out = subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=True, timeout=15)
-            if not out.stdout.strip().startswith("mango-desktop "):
-                raise ReleaseError(f"Unexpected native binary version output: {out.stdout!r}")
+        build_desktop.check_installation(app_path, system, manifest["version"], load_cad=False)
 
     def check_project_via_bundle(app_path: Path) -> tuple[str, str]:
         child, url = _spawn_desktop_service(app_path, str(project), env, system=system)
@@ -522,7 +554,7 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
     try:
         def step_install():
             install_bundle(bundle, manifest, apps, check_installed=health_check)
-            signing = build_desktop.inspect_signing(installed, system=system)
+            signing = build_desktop.inspect_signing(installed, system=system, offline=offline)
             facts["signing_verified"] = signing
             return f"installed {installed.name}, signing={signing['status']}"
 
@@ -534,8 +566,9 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
                 if project.exists():
                     raise ReleaseError("Destination folder was created before submission")
                 status, session = _http_call(url, "jobs/session")
-                if status != 200 or session["job"] is not None or not session["account"]["available"]:
-                    raise ReleaseError(f"Unexpected create session: {status} {session}")
+                if (status != 200 or session["job"] is not None or not session["account"]["available"]
+                        or session["account"]["provider"] != env["MANGO_PROVIDER"]):
+                    raise ReleaseError("Could not confirm the isolated local fixture")
                 token = session["token"]
                 status, created = _http_call(url, "jobs", body={"request": "m63-create", "prompt": FIXTURE_BRIEF}, token=token)
                 if status != 202:
@@ -555,12 +588,17 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
                 status, offline_html = _http_call(url, "jobs/offline", body={"candidate": candidate}, token=token)
                 if status != 200 or candidate.encode() not in offline_html:
                     raise ReleaseError("Offline review HTML export failed")
+                status, step_bytes = _http_call(url, "001/assembly.step")
+                if status != 200 or not step_bytes:
+                    raise ReleaseError("STEP export failed")
                 status, manifest_bytes = _http_call(url, "001/manifest.json")
                 if status != 200:
                     raise ReleaseError("Manifest download failed")
                 facts["candidate"] = candidate
                 facts["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
                 facts["archive_sha256"] = hashlib.sha256(archive_bytes).hexdigest()
+                facts["step_sha256"] = hashlib.sha256(step_bytes).hexdigest()
+                facts["offline_sha256"] = hashlib.sha256(offline_html).hexdigest()
             finally:
                 _stop_service(child)
             # Packaged app must remain completely clean (zero __pycache__/.pyc written).
@@ -761,58 +799,13 @@ def verify_release(bundle: Path, manifest_path: Path, wheel: Path, workdir: Path
             "candidate": facts["candidate"],
             "manifest_sha256": facts["manifest_sha256"],
             "archive_sha256": facts["archive_sha256"],
+            "step_sha256": facts.get("step_sha256"),
+            "offline_sha256": facts.get("offline_sha256"),
             "matched": outcome == "pass",
         },
         "browser_fallback": "mango studio",
         "platform_matrix": matrix,
         "steps": steps,
-    }
-
-
-def qualify_desktop(reports: list[dict], *, wheel_sha256: str | None = None, require_signed: bool = False) -> dict:
-    """Audit per-platform desktop release reports and explicitly mark untested platforms."""
-    seen = {}
-    blockers = []
-    for report in reports:
-        host = report.get("host") or {}
-        system = host.get("system")
-        if system not in SYSTEMS:
-            blockers.append(f"unexpected platform {system!r}")
-            continue
-        if system in seen:
-            blockers.append(f"duplicate report for {system}")
-            continue
-        seen[system] = report
-        if report.get("outcome") != "pass":
-            blockers.append(f"{system} release verification failed")
-        if wheel_sha256 and (report.get("wheel") or {}).get("sha256") != wheel_sha256:
-            blockers.append(f"{system} used a different wheel")
-        step_map = {row["step"]: row["ok"] for row in report.get("steps", [])}
-        missing = [step for step in REQUIRED_STEPS if not step_map.get(step)]
-        if missing:
-            blockers.append(f"{system} missing passing steps: {', '.join(missing)}")
-        parity = report.get("project_parity") or {}
-        if not (parity.get("matched") and parity.get("candidate") and parity.get("archive_sha256")):
-            blockers.append(f"{system} lacks verified CLI/desktop archive parity")
-        signing = report.get("signing") or {}
-        if require_signed:
-            if signing.get("status") != "signed":
-                blockers.append(f"{system} bundle is {signing.get('status', 'unsigned')}, not signed")
-            if system == "Darwin" and not signing.get("notarized"):
-                blockers.append("Darwin bundle is not notarized")
-
-    untested = [name for name in SYSTEMS if name not in seen]
-    for name in untested:
-        blockers.append(f"{name} desktop release verification missing")
-    matrix = {
-        name: ("passed" if name in seen and seen[name].get("outcome") == "pass" else "failed" if name in seen else "untested")
-        for name in SYSTEMS
-    }
-    return {
-        "status": "ready" if not blockers else "blocked",
-        "platform_matrix": matrix,
-        "untested_platforms": untested,
-        "blockers": blockers,
     }
 
 
@@ -825,10 +818,12 @@ def main(argv=None) -> int:
     run.add_argument("manifest", type=Path)
     run.add_argument("wheel", type=Path)
     run.add_argument("--workdir", type=Path)
+    run.add_argument("--offline", action="store_true", help="skip macOS trust assessment and record it as unchecked")
     run.add_argument("--report", type=Path)
 
     check = sub.add_parser("qualify", help="audit one or more platform desktop release reports")
     check.add_argument("reports", type=Path, nargs="+")
+    check.add_argument("--native", type=Path, action="append", default=[], help="native exports report, once per OS")
     check.add_argument("--wheel", type=Path)
     check.add_argument("--require-signed", action="store_true")
 
@@ -837,16 +832,23 @@ def main(argv=None) -> int:
         root = (args.workdir or Path(tempfile.mkdtemp(prefix="mango-desktop-release-"))).resolve()
         if root == ROOT or ROOT in root.parents:
             parser.error("Choose a --workdir outside the checkout.")
-        report = verify_release(args.bundle, args.manifest, args.wheel, root)
+        try:
+            report = verify_release(args.bundle, args.manifest, args.wheel, root, offline=args.offline)
+        except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, zipfile.BadZipFile, ReleaseError) as exc:
+            parser.exit(1, f"Release verification failed. {exc}\n")
         out = args.report or (root / "desktop-release-report.json")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"{report['outcome'].upper()}  ·  {len(report['steps'])} steps  ·  {out}")
         return 0 if report["outcome"] == "pass" else 1
 
-    wheel_hash = smoke.sha256(args.wheel) if args.wheel else None
-    loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
-    result = qualify_desktop(loaded, wheel_sha256=wheel_hash, require_signed=args.require_signed)
+    try:
+        wheel_hash = smoke.sha256(args.wheel) if args.wheel else None
+        loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
+        native = [json.loads(p.read_text(encoding="utf-8")) for p in args.native]
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f"Could not read qualification evidence. {exc}\n")
+    result = qualify_desktop(loaded, native_reports=native, wheel_sha256=wheel_hash, require_signed=args.require_signed)
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "ready" else 1
 
