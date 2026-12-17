@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_desktop_release import make_account, make_native, make_report
+from test_desktop_release import make_account, make_displays, make_native, make_report
 from tools import build_desktop as build, desktop_release as release, desktop_signing as sign
 from tools import desktop_trust as trust, smoke
 
@@ -202,6 +202,7 @@ class DesktopSigningTests(unittest.TestCase):
 
         def audit(rows, **kwargs):
             options = dict(require_signed=True, wheel_sha256=WHEEL, policy=POLICY, first_release=True,
+                           mac_displays=make_displays(rows[0]),
                            native_reports=list(map(make_native, rows)), account_reports=list(map(make_account, rows)))
             return release.qualify_desktop(rows, **{**options, **kwargs})
 

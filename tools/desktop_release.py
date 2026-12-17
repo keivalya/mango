@@ -873,6 +873,7 @@ def main(argv=None) -> int:
     check.add_argument("reports", type=Path, nargs="+")
     check.add_argument("--native", type=Path, action="append", default=[], help="native exports report, once per OS")
     check.add_argument("--account", type=Path, action="append", default=[], help="clean-account report, once per OS")
+    check.add_argument("--mac-displays", type=Path, help="matching native macOS display round trip")
     check.add_argument("--wheel", type=Path)
     check.add_argument("--upgrade", type=Path, action="append", default=[], help="cross-version report, once per OS")
     check.add_argument("--previous-wheel", type=Path, help="original wheel for the previously shipped desktop")
@@ -902,6 +903,7 @@ def main(argv=None) -> int:
         loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
         native = [json.loads(p.read_text(encoding="utf-8")) for p in args.native]
         accounts = [json.loads(p.read_text(encoding="utf-8")) for p in args.account]
+        displays = json.loads(args.mac_displays.read_text(encoding="utf-8")) if args.mac_displays else None
         upgrades = [json.loads(p.read_text(encoding="utf-8")) for p in args.upgrade]
         previous_hash = smoke.sha256(args.previous_wheel) if args.previous_wheel else None
     except (ValueError, OSError) as exc:
@@ -909,7 +911,7 @@ def main(argv=None) -> int:
     result = qualify_desktop(loaded, native_reports=native, account_reports=accounts, wheel_sha256=wheel_hash,
                              upgrade_reports=upgrades, previous_wheel_sha256=previous_hash,
                              first_release=args.first_release,
-                             require_signed=args.require_signed, policy=policy)
+                             require_signed=args.require_signed, policy=policy, mac_displays=displays)
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "ready" else 1
 

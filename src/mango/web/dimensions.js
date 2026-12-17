@@ -70,6 +70,25 @@ function draw(canvas, meshes, size, face) {
     " mm across by " + Number(vertical.toFixed(3)) + " mm high");
 }
 
+// A move between displays can change the backing scale without changing any CSS dimensions.
+export function observeDrawing(canvas, render) {
+  const observer = new ResizeObserver(render);
+  observer.observe(canvas);
+  // Some embedded views update devicePixelRatio without firing a resolution media query.
+  // Read one number while the dialog is open. Only a change does layout or raster work.
+  let scale = window.devicePixelRatio;
+  const timer = window.setInterval(() => {
+    if (scale !== window.devicePixelRatio) {
+      scale = window.devicePixelRatio;
+      render();
+    }
+  }, 200);
+  return () => {
+    window.clearInterval(timer);
+    observer.disconnect();
+  };
+}
+
 export async function dimensions(read, run, candidate, parts, id, title) {
   const dialog = document.createElement("dialog");
   dialog.id = "dimensions";
@@ -85,9 +104,9 @@ export async function dimensions(read, run, candidate, parts, id, title) {
   const status = dialog.querySelector("p");
   const close = dialog.querySelector("button");
   close.onclick = () => dialog.close();
-  let observer;
+  let stopObserving;
   dialog.onclose = () => {
-    observer?.disconnect();
+    stopObserving?.();
     dialog.remove();
   };
   document.body.append(dialog);
@@ -116,8 +135,7 @@ export async function dimensions(read, run, candidate, parts, id, title) {
     }
     status.hidden = true;
     controls.hidden = canvas.hidden = false;
-    observer = new ResizeObserver(render);
-    observer.observe(canvas);
+    stopObserving = observeDrawing(canvas, render);
   } catch {
     status.textContent = "Dimensions unavailable. Rebuild this version to check the model.";
   }

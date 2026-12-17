@@ -1,4 +1,6 @@
 //! Opt-in native smoke test. Compiled only in debug builds with the smoke feature.
+mod displays;
+
 use super::{open, AppHandle, Host, Manager, Mode, Selection, WebviewWindow};
 use std::{
     net::TcpStream,
@@ -49,7 +51,19 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
     println!("Launcher loaded");
     let mut previous = None;
     let mut mode = Mode::Review;
+    let mut display_check = None;
     for path in projects {
+        if path == "--displays" || path == "--resize" {
+            // Display evidence must never use the debug host's checkout fallback.
+            let python = super::runtime(app).map_err(|_| "Missing display runtime")?;
+            if !python.is_file()
+                || !python.starts_with(app.path().resource_dir().map_err(|_| "Missing resources")?)
+            {
+                return Err("Display checks require the packaged runtime");
+            }
+            display_check = Some(path == "--resize");
+            continue;
+        }
         if path == "--edit" {
             mode = Mode::Edit;
             continue;
@@ -112,6 +126,10 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
                 "Editing unavailable",
             )?;
         }
+        if let Some(resize_only) = display_check.take() {
+            displays::run(&window, resize_only)?;
+            continue;
+        }
         if evaluate(&window, "document.hidden")? == "true" {
             // macOS suspends animation frames behind the lock screen. Still exercise the real controls.
             let focus = evaluate(
@@ -153,6 +171,9 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
             "Verified model, orbit and Review focus {}",
             evaluate(&window, "window.orbit")?
         );
+    }
+    if display_check.is_some() {
+        return Err("Pass an approved project folder after the display option");
     }
     Ok(())
 }

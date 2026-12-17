@@ -1,0 +1,155 @@
+{
+  "format_version": 1,
+  "system": "Darwin",
+  "machine": "arm64",
+  "scope": "rehearsal",
+  "version": "0.3.0",
+  "lifecycle_sha256": "33b0b5701605bb772b9f016c142f8a7292c46ca3e72957c33f2cc0bf8ce9c6fd",
+  "candidate": "001-d688e09552fc",
+  "bundle_sha256": "fae756135f71ce1b700a5ff6eb49c40c8da683dcf342e5183f19dd8a01483f5c",
+  "host": "tauri-smoke",
+  "probe_sha256": "c3d24f82344e9a8449a554811905136c105039cfcd95c6a6fc060e18268c5872",
+  "native": [
+    {
+      "backing": [
+        1492,
+        706
+      ],
+      "candidate": "001-d688e09552fc",
+      "css": [
+        746,
+        353
+      ],
+      "drawing": "0bd716f35d8b309e29816ae77c6ca5c068538f9e7d608892a456b911b3817307",
+      "focused": true,
+      "label": "Front view, 75 mm across by 3 mm high",
+      "model": "b6490704fa0271025d4c3a570d25c414c94541dc4242af60712d01d242208bf1",
+      "native_scale": 2.0,
+      "physical": [
+        2048,
+        1280
+      ],
+      "scale": 2,
+      "viewport": [
+        1024,
+        608
+      ]
+    },
+    {
+      "backing": [
+        1464,
+        612
+      ],
+      "candidate": "001-d688e09552fc",
+      "css": [
+        732,
+        306
+      ],
+      "drawing": "bd07201bbf6c4b06964baec08d33c20b3e39a553c89ba9cb2fb62a92fd50b47c",
+      "focused": true,
+      "label": "Front view, 75 mm across by 3 mm high",
+      "model": "230161c68d3353c5ea29e68705c0b55e889d9618bfab6fca622a1554fd516575",
+      "native_scale": 2.0,
+      "physical": [
+        1600,
+        1120
+      ],
+      "scale": 2,
+      "viewport": [
+        800,
+        528
+      ]
+    },
+    {
+      "backing": [
+        1492,
+        706
+      ],
+      "candidate": "001-d688e09552fc",
+      "css": [
+        746,
+        353
+      ],
+      "drawing": "0bd716f35d8b309e29816ae77c6ca5c068538f9e7d608892a456b911b3817307",
+      "focused": true,
+      "label": "Front view, 75 mm across by 3 mm high",
+      "model": "b6490704fa0271025d4c3a570d25c414c94541dc4242af60712d01d242208bf1",
+      "native_scale": 2.0,
+      "physical": [
+        2048,
+        1280
+      ],
+      "restored": true,
+      "scale": 2,
+      "viewport": [
+        1024,
+        608
+      ]
+    }
+  ],
+  "native_render": "resize",
+  "emulated": [
+    {
+      "candidate": "001-d688e09552fc",
+      "scale": 2,
+      "viewport": [
+        1024,
+        640
+      ],
+      "css": [
+        746,
+        371
+      ],
+      "backing": [
+        1492,
+        742
+      ],
+      "label": "Front view, 75 mm across by 3 mm high",
+      "model": "5090d9082465860740905972ff61965b77a42bb5474bc432f81af8ffff787637",
+      "drawing": "f51a7bce1151a1807c39b2ac625ca6448bf6d2377a87878f001fff90bb818275",
+      "focused": true
+    },
+    {
+      "candidate": "001-d688e09552fc",
+      "scale": 1,
+      "viewport": [
+        1024,
+        640
+      ],
+      "css": [
+        746,
+        371
+      ],
+      "backing": [
+        746,
+        371
+      ],
+      "label": "Front view, 75 mm across by 3 mm high",
+      "model": "5090d9082465860740905972ff61965b77a42bb5474bc432f81af8ffff787637",
+      "drawing": "90dedc83836c4f566c72418cf190c54d1ac6de794962ea265ef1fb4f267c55a2",
+      "focused": true
+    },
+    {
+      "candidate": "001-d688e09552fc",
+      "scale": 2,
+      "viewport": [
+        1024,
+        640
+      ],
+      "css": [
+        746,
+        371
+      ],
+      "backing": [
+        1492,
+        742
+      ],
+      "label": "Front view, 75 mm across by 3 mm high",
+      "model": "5090d9082465860740905972ff61965b77a42bb5474bc432f81af8ffff787637",
+      "drawing": "f51a7bce1151a1807c39b2ac625ca6448bf6d2377a87878f001fff90bb818275",
+      "focused": true,
+      "restored": true
+    }
+  ],
+  "outcome": "pass"
+}

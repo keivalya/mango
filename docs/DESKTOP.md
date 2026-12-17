@@ -95,7 +95,7 @@ desktop/target/release/bundle/macos/Mango.app/Contents/MacOS/mango-desktop --ver
 ```sh
 cargo test --offline --locked --manifest-path desktop/Cargo.toml
 cargo clippy --offline --locked --manifest-path desktop/Cargo.toml --all-targets --all-features -- -D warnings
-.venv/bin/python tools/parallel_tests.py -j 3 test_desktop test_desktop_jobs test_desktop_release test_desktop_installers test_desktop_native test_desktop_signing test_desktop_upgrade test_desktop_account test_desktop_study
+.venv/bin/python tools/parallel_tests.py -j 3 test_desktop test_desktop_jobs test_desktop_release test_desktop_installers test_desktop_native test_desktop_signing test_desktop_upgrade test_desktop_account test_desktop_displays test_desktop_study
 cargo run --offline --locked --manifest-path desktop/Cargo.toml --features smoke -- /path/to/power --edit /path/to/power /path/to/cart
 ```
 
@@ -246,7 +246,7 @@ Keep private keys, passphrases, account credentials and signing profiles out of 
 3. On Windows, prepare SignTool, PowerShell and NSIS with `!uninstfinalize` support. Sign the host, uninstaller and setup executable with the same certificate. Verify the installer before it runs and both installed executables before launching Mango. Missing timestamps and unexpected certificate thumbprints block the release.
 4. On Linux, keep the detached `.deb.sig` beside the package. OpenSSH verifies the exact package bytes using the pinned public key and the `mango-desktop-release` namespace before extraction. APT repository signing is outside this check.
 5. Repeat the lifecycle and native Save checks with `--trust POLICY` on **both** commands. Keep `--offline` on Linux. Mac and Windows require a separate connected release session for trust assessment. Preserve the complete evidence pair from each host.
-6. Collect [clean-account evidence](#clean-account-installation-m63e) and run [signed qualification](#upgrades-and-rollback-m63d). Require `distribution_ready: true`, a clean shared revision and three passing signatures. The check compares trusted local reports offline. It cannot authenticate reports supplied by an untrusted party. Keep signed artifacts, policy, wheels, manifests, approved fixtures and reports together in the release record.
+6. Collect [clean-account evidence](#clean-account-installation-m63e) and the [Mac display round trip](#macos-display-verification-m63f), then run [signed qualification](#upgrades-and-rollback-m63d). Require `distribution_ready: true`, a clean shared revision and three passing signatures. The check compares trusted local reports offline. It cannot authenticate reports supplied by an untrusted party. Keep signed artifacts, policy, wheels, manifests, approved fixtures and reports together in the release record.
 
 ### Upgrades and rollback (M6.3D)
 
@@ -277,6 +277,7 @@ For distribution, repeat on each native host with `--trust "$policy"` for both v
   mac/desktop-release-report.json linux/desktop-release-report.json windows/desktop-release-report.json \
   --native mac/native-exports.json --native linux/native-exports.json --native windows/native-exports.json \
   --account mac/account.json --account linux/account.json --account windows/account.json \
+  --mac-displays mac/displays.json \
   --wheel "$wheel" --require-signed --trust "$policy" \
   --previous-wheel "$previous_wheel" \
   --upgrade mac/upgrade.json --upgrade linux/upgrade.json --upgrade windows/upgrade.json
@@ -319,6 +320,28 @@ The [registration checks](../tools/desktop_registration.py) inspect dpkg status,
 4. Retain the report with that host's original lifecycle and native Save reports. The [distribution audit](#upgrades-and-rollback-m63d) checks all three account reports even for the first release. Repeating the lifecycle creates a new candidate and requires fresh evidence.
 
 For an automated check of a development build, add `--rehearse` and use a different output file. This exercises a private install, the packaged service and removal without changing system registration. Its `private-prefix` scope cannot satisfy `--account`. A real package-manager update from a previously shipped version remains a separate acceptance test.
+
+### macOS display verification (M6.3F)
+
+Start with the [readiness check](../tools/desktop_displays.py) on a disconnected Mac with local Swift and cached Cargo dependencies. It reads the current login and screen configuration without changing settings. The account and display checks can run separately. Use the same verified app and lifecycle workspace for both.
+
+```sh
+.venv/bin/python -IB tools/desktop_displays.py --offline --preflight
+```
+
+For [installation acceptance](#clean-account-installation-m63e), use a fresh login with no previous Mango data. Keep the existing profile intact. Run the account check against the original app artifact, then install its copy into Applications when prompted.
+
+For the display check, unlock the Mac and connect a second display in extended mode. The two reported backing scales must differ. Each display needs room for a 1024 × 640 point window and its title bar. Set `app` to the verified `Mango.app` path and `work` to the directory containing its `desktop-release-report.json` and `Projects/`.
+
+```sh
+.venv/bin/python -IB tools/desktop_displays.py --offline "$app" "$work" --report displays.json
+```
+
+Keep Studio visible and let the window move without interacting. The [instrumented Tauri host](../desktop/src/smoke/displays.rs) uses the packaged Python runtime with a temporary home and a copy of the approved project. It orbits the model, opens Dimensions, chooses Front, moves the same window to the other screen and returns. The [measurement script](../tools/desktop/display.js) checks the drawing resolution, camera, selected projection and keyboard focus. It resets the model and compares the pixels with the original view. The shipping host contains no test driver.
+
+On a single display, add `--rehearse` and use a separate output filename. This mode needs Node.js and an existing local Playwright Chromium installation. It resizes the native window and separately emulates 2× → 1× → 2× in one Chromium page. When macOS is locked the native check records only window geometry. The release audit rejects rehearsals, hidden views, mismatched candidates and stale drawing pixels.
+
+**Local evidence.** The [new macOS build](../benchmarks/results/desktop-macos-m63f.json) passed all nine lifecycle steps. The [private install](../benchmarks/results/desktop-macos-m63f-account.json) preserved candidate `001-d688e09552fc`. In the [display rehearsal](../benchmarks/results/desktop-macos-m63f-displays.json), the visible native window resized from 1024 × 640 to 800 × 560 points and back on one 2× display. WebKit restored the original pixels and focus. Separately, Chromium kept the same 746 × 371 CSS drawing while its backing pixels changed from 1492 × 742 to 746 × 371 and back. A fresh OS login and a physical mixed-display run remain outstanding.
 
 ## M6.1 comparison
 

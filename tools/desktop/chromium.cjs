@@ -8,9 +8,9 @@ if (process.argv.includes("--check")) {
 }
 
 async function run() {
-  const { url, width, height, scale, inspect, profile } = JSON.parse(fs.readFileSync(0, "utf8"));
+  const { url, width, height, scale, inspect, profile, displays } = JSON.parse(fs.readFileSync(0, "utf8"));
   const origin = new URL(url).origin;
-  const browser = await chromium.launch({ headless: false });
+  const browser = await chromium.launch({ headless: !!displays });
   try {
     const page = await browser.newPage({
       viewport: { width, height }, deviceScaleFactor: scale, acceptDownloads: false,
@@ -18,6 +18,18 @@ async function run() {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin
       ? route.continue() : route.abort());
     await page.goto(url);
+    if (displays) {
+      const probe = fs.readFileSync(path.join(__dirname, "display.js"), "utf8");
+      const session = await page.context().newCDPSession(page);
+      const samples = [];
+      for (const [step, deviceScaleFactor] of [2, 1, 2].entries()) {
+        await session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
+        const args = JSON.stringify({ step, scale: deviceScaleFactor });
+        samples.push(await page.evaluate("(" + probe + ")(" + args + ")"));
+      }
+      console.log(JSON.stringify(samples));
+      return;
+    }
     const scene = fs.readFileSync(path.join(__dirname, "scene.js"), "utf8");
     const result = await page.evaluate("(" + scene + ")(" + Boolean(profile) + ")");
     console.log(JSON.stringify({ ...result, version: browser.version() }));

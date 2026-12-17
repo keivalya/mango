@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "outcome": "pass",
+  "system": "Darwin",
+  "machine": "arm64",
+  "scope": "private-prefix",
+  "registration": null,
+  "steps": [
+    "private_install",
+    "service_exports",
+    "private_removal"
+  ],
+  "version": "0.3.0",
+  "lifecycle_sha256": "33b0b5701605bb772b9f016c142f8a7292c46ca3e72957c33f2cc0bf8ce9c6fd",
+  "bundle_sha256": "fae756135f71ce1b700a5ff6eb49c40c8da683dcf342e5183f19dd8a01483f5c",
+  "candidate": "001-d688e09552fc",
+  "verified_exports": {
+    "assembly.step": "edfc68ca407dcc76001b1e4366014709a653634a01f2249943e6f3db957d4878",
+    "v001.zip": "9a4b55764fe83bece28fa055fd276dbc05f9090fa33c5998c26cb540542a1965",
+    "v001.html": "9a385af2a911052739caec6323b98dc8eb0b34798b5153151e9251ae9c69f4af"
+  },
+  "project_sha256": "ec0fe0890b3a0a7e8a8f27dd7f243c35ee9f4580c3e1a74cb6eb96831b9754af",
+  "after_removal_sha256": "ec0fe0890b3a0a7e8a8f27dd7f243c35ee9f4580c3e1a74cb6eb96831b9754af"
+}

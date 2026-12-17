@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 
 if __package__:
@@ -165,6 +166,72 @@ def lifecycle_digest(report):
     return hashlib.sha256(json.dumps(report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def check_display_samples(samples, candidate, mode):
+    """Require a round trip with a preserved model, drawing, selection and focus."""
+    if mode not in ("mixed", "resize", "emulated") or not isinstance(samples, list) or len(samples) != 3:
+        raise ValueError("Expected three display measurements")
+    inset = None
+    for index, sample in enumerate(samples):
+        row = _obj(sample)
+        scale = row.get("scale")
+        if type(scale) not in (int, float) or not 0.5 <= scale <= 4:
+            raise ValueError("Invalid web view scale")
+        if mode != "emulated" and (type(row.get("native_scale")) not in (int, float)
+                                   or row["native_scale"] != scale):
+            raise ValueError("Native and web view scales differ")
+        width, height = (800, 560) if mode == "resize" and index == 1 else (1024, 640)
+        viewport = row.get("viewport")
+        # The native window can include a title bar above the WKWebView content.
+        if (not isinstance(viewport, list) or len(viewport) != 2 or viewport[0] != width
+                or type(viewport[1]) is not int or not height - 64 <= viewport[1] <= height):
+            raise ValueError("Incorrect web view dimensions")
+        if inset is None:
+            inset = height - viewport[1]
+        if inset != height - viewport[1] or (mode == "emulated" and inset):
+            raise ValueError("Window chrome changed during the display check")
+        if mode != "emulated" and row.get("physical") != [width * scale, height * scale]:
+            raise ValueError("Native window pixels differ from the requested size")
+        if (row.get("candidate") != candidate
+                or row.get("focused") is not True or row.get("hidden", False) is not False
+                or not _digest(row.get("drawing")) or not _digest(row.get("model"))
+                or not isinstance(row.get("label"), str) or not row["label"].startswith("Front view,")):
+            raise ValueError("Invalid project, window, drawing or focus measurement")
+        css = row.get("css")
+        if (not isinstance(css, list) or len(css) != 2
+                or not all(type(n) is int and 96 < n <= limit for n, limit in zip(css, viewport))):
+            raise ValueError("Invalid drawing size")
+        ratio = min(scale, 2, math.sqrt(1600000 / (css[0] * css[1])))
+        if row.get("backing") != [math.floor(n * ratio + 0.5) for n in css]:
+            raise ValueError("Drawing resolution does not match the display")
+    first, middle, last = samples
+    if (last.get("restored") is not True or first["label"] != middle["label"]
+            or any(first[key] != last[key] for key in ("label", "scale", "css", "backing", "drawing", "model"))):
+        raise ValueError("Drawing, camera or focus did not return to its original state")
+    if mode == "resize":
+        if first["scale"] != middle["scale"] or first["css"] == middle["css"]:
+            raise ValueError("Expected a window resize on one display")
+    elif (first["scale"] == middle["scale"] or first["backing"] == middle["backing"]
+          or first["css"] != middle["css"] or first["model"] != middle["model"]):
+        raise ValueError("Expected two backing scales with the camera and layout unchanged")
+    if mode == "emulated" and [s["scale"] for s in samples] != [2, 1, 2]:
+        raise ValueError("Expected a 2x, 1x, 2x rehearsal")
+
+
+def _mac_displays(report, evidence):
+    expected = {
+        "format_version": REPORT_FORMAT, "outcome": "pass", "system": "Darwin",
+        "scope": "mixed-displays", "host": "tauri-smoke", "version": report.get("version"),
+        "machine": report["host"].get("machine"), "lifecycle_sha256": lifecycle_digest(report),
+        "candidate": _obj(report.get("project_parity")).get("candidate"),
+        "bundle_sha256": _obj(report.get("bundle")).get("manifest_sha256"),
+    }
+    row = _obj(evidence)
+    if (row.get("error") is not None or "emulated" in row or not _digest(row.get("probe_sha256"))
+            or any(k not in row or type(row[k]) is not type(v) or row[k] != v for k, v in expected.items())):
+        raise ValueError("Expected a matching macOS mixed-display report from the native host")
+    check_display_samples(row.get("native"), expected["candidate"], "mixed")
+
+
 def _account(system, report, account):
     if account is None:
         yield "clean-account installation report missing"
@@ -179,7 +246,7 @@ def _account(system, report, account):
         "steps": ["absent", "installed", "launcher_exports", "removed"],
     }
     for key, value in expected.items():
-        if type(account.get(key)) is not type(value) or account[key] != value:
+        if key not in account or type(account[key]) is not type(value) or account[key] != value:
             yield f"clean-account report mismatch on {key}"
     if (account.get("error") is not None or not _digest(account.get("project_sha256"))
             or account.get("after_removal_sha256") != account.get("project_sha256")):
@@ -261,8 +328,9 @@ def _upgrade_matrix(seen, upgrades, wheel, signed, policy, first_release, blocke
     return results
 
 
-def qualify_desktop(reports, *, native_reports=(), account_reports=(), wheel_sha256=None, require_signed=False, policy=None,
-                    upgrade_reports=(), previous_wheel_sha256=None, first_release=False):
+def qualify_desktop(reports, *, native_reports=(), account_reports=(), wheel_sha256=None, require_signed=False,
+                    policy=None, upgrade_reports=(), previous_wheel_sha256=None, first_release=False,
+                    mac_displays=None):
     """Keep missing platforms distinct from failed checks and release policy blockers."""
     blockers = []
     seen = _index(reports, "lifecycle", blockers)
@@ -272,6 +340,17 @@ def qualify_desktop(reports, *, native_reports=(), account_reports=(), wheel_sha
     matrix = dict.fromkeys(SYSTEMS, "untested")
     exports = dict.fromkeys(SYSTEMS, "untested")
     require_signed = require_signed or policy is not None
+    displays = "untested"
+    if mac_displays is None:
+        if require_signed:
+            blockers.append("macOS mixed-display verification missing")
+    elif "Darwin" in seen:
+        try:
+            _mac_displays(seen["Darwin"], mac_displays)
+            displays = "passed"
+        except ValueError as error:
+            displays = "failed"
+            blockers.append(f"macOS mixed-display verification failed. {error}")
     upgrades = _index(upgrade_reports, "upgrade", blockers)
     continuity = _upgrade_matrix(seen, upgrades, previous_wheel_sha256, require_signed, policy, first_release, blockers)
     signatures = dict.fromkeys(SYSTEMS, "untested" if require_signed else "unchecked")
@@ -332,6 +411,7 @@ def qualify_desktop(reports, *, native_reports=(), account_reports=(), wheel_sha
         "platform_matrix": matrix,
         "native_exports": exports,
         "clean_accounts": installations,
+        "mac_displays": displays,
         "upgrades": continuity,
         "untested_platforms": [name for name in SYSTEMS if name not in seen],
         "blockers": blockers,

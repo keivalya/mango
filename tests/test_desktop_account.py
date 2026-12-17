@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_desktop_release import make_account, make_bundle, make_native, make_report
+from test_desktop_release import make_account, make_bundle, make_displays, make_native, make_report
 from test_desktop_signing import POLICY, WHEEL, signed_reports
 from tools import build_desktop as build, desktop_account as account, desktop_installers as installers
 from tools import desktop_qualification as audit, desktop_registration as registry, desktop_release as release
@@ -223,6 +223,7 @@ class DistributionTests(unittest.TestCase):
 
         def qualify(accounts):
             return audit.qualify_desktop(reports, policy=POLICY, first_release=True, wheel_sha256=WHEEL,
+                                         mac_displays=make_displays(reports[0]),
                                          native_reports=list(map(make_native, reports)), account_reports=accounts)
 
         self.assertTrue(qualify(clean)["distribution_ready"])
