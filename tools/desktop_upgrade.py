@@ -36,14 +36,6 @@ class _Build:
         release.check_installed_copy(path, self.manifest["platform"]["system"], self.manifest["version"], self.signing)
 
 
-def _project_digest(project):
-    hashes = build.bundle_inventory(project)["file_hashes"]
-    # Opening a project refreshes the process id. Keep the lock's presence in the inventory.
-    if ".mango/lock" in hashes:
-        hashes[".mango/lock"] = "pid"
-    return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
-
-
 def _probe(app, project, env, system, parity, expected, replacement=None):
     """Exercise the same draft transport as Studio, without submitting a design job."""
     with native.edit_service(app, project, env, system) as request:
@@ -69,9 +61,9 @@ def _exercise(work, lifecycle, previous, target, parity):
     for path in (apps, home, bin_dir):
         path.mkdir()
     source, project = map(release.fixture_project, (lifecycle, work))
-    original = _project_digest(source)
+    original = native.project_digest(source)
     native.copy_fixture(lifecycle, previous.manifest, project)
-    if _project_digest(project) != original:
+    if native.project_digest(project) != original:
         raise release.ReleaseError("Project copy differs from the original")
     installed = apps / previous.manifest["bundle"]["name"]
     python = build.runtime_python(installed / build.platform_spec(system)["runtime_rel"], system=system)
@@ -89,7 +81,7 @@ def _exercise(work, lifecycle, previous, target, parity):
         if os.path.samestat(first, installed.stat()) != (active is previous):
             raise release.ReleaseError(f"{name} restored the wrong application directory")
         draft = _probe(installed, project, env, system, parity, expected, replacement)
-        digest = _project_digest(project)
+        digest = native.project_digest(project)
         if digest != original:
             raise release.ReleaseError(f"Project files changed during {name}")
         steps.append({"step": name, "version": result["active"]["version"],
@@ -121,7 +113,7 @@ def _exercise(work, lifecycle, previous, target, parity):
     release.uninstall_bundle(apps)
     if any(apps.iterdir()) or build.bundle_inventory(drafts)["file_hashes"] != saved:
         raise release.ReleaseError("Uninstall left application files or changed saved drafts")
-    if _project_digest(project) != original or _project_digest(source) != original:
+    if native.project_digest(project) != original or native.project_digest(source) != original:
         raise release.ReleaseError("Project files changed during the upgrade rehearsal")
     return steps
 

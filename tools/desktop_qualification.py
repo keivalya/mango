@@ -1,6 +1,7 @@
 """Offline qualification of desktop lifecycle, native export and upgrade evidence."""
 
 import hashlib
+import json
 import re
 
 if __package__:
@@ -160,6 +161,33 @@ def _clean_commit(report):
         return commit
 
 
+def lifecycle_digest(report):
+    return hashlib.sha256(json.dumps(report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _account(system, report, account):
+    if account is None:
+        yield "clean-account installation report missing"
+        return
+    parity = _obj(report.get("project_parity"))
+    expected = {
+        "format_version": REPORT_FORMAT, "outcome": "pass", "scope": "os-account",
+        "machine": report["host"].get("machine"), "version": report.get("version"),
+        "registration": installers.ACCOUNT_METHODS[system], "lifecycle_sha256": lifecycle_digest(report),
+        "bundle_sha256": _obj(report.get("bundle")).get("manifest_sha256"),
+        "candidate": parity.get("candidate"),
+        "steps": ["absent", "installed", "launcher_exports", "removed"],
+    }
+    for key, value in expected.items():
+        if type(account.get(key)) is not type(value) or account[key] != value:
+            yield f"clean-account report mismatch on {key}"
+    if (account.get("error") is not None or not _digest(account.get("project_sha256"))
+            or account.get("after_removal_sha256") != account.get("project_sha256")):
+        yield "clean-account project did not survive removal"
+    if account.get("verified_exports") != {name: parity.get(field) for name, field in EXPORTS.items()}:
+        yield "clean-account exports differ from the approved files"
+
+
 def _upgrade(system, report, evidence, wheel):
     previous = _obj(evidence.get("previous"))
     target = _obj(evidence.get("target"))
@@ -233,12 +261,14 @@ def _upgrade_matrix(seen, upgrades, wheel, signed, policy, first_release, blocke
     return results
 
 
-def qualify_desktop(reports, *, native_reports=(), wheel_sha256=None, require_signed=False, policy=None,
+def qualify_desktop(reports, *, native_reports=(), account_reports=(), wheel_sha256=None, require_signed=False, policy=None,
                     upgrade_reports=(), previous_wheel_sha256=None, first_release=False):
     """Keep missing platforms distinct from failed checks and release policy blockers."""
     blockers = []
     seen = _index(reports, "lifecycle", blockers)
     native = _index(native_reports, "native", blockers)
+    accounts = _index(account_reports, "clean-account", blockers)
+    installations = dict.fromkeys(SYSTEMS, "untested")
     matrix = dict.fromkeys(SYSTEMS, "untested")
     exports = dict.fromkeys(SYSTEMS, "untested")
     require_signed = require_signed or policy is not None
@@ -270,6 +300,11 @@ def qualify_desktop(reports, *, native_reports=(), wheel_sha256=None, require_si
         if (installation.get("cad_verified") is not True
                 or installation != installers.installation_record(system, report.get("version"))):
             errors.append("missing or inconsistent native installation evidence")
+        if require_signed or accounts:
+            findings = list(_account(system, report, accounts.get(system)))
+            if system in accounts:
+                installations[system] = "failed" if findings else "passed"
+            errors.extend(findings)
         mismatches = list(_exports(system, report, native.get(system)))
         if system in native:
             missing = [name for name, field in EXPORTS.items() if field not in _obj(report.get("project_parity"))]
@@ -296,6 +331,7 @@ def qualify_desktop(reports, *, native_reports=(), wheel_sha256=None, require_si
         "signatures": signatures,
         "platform_matrix": matrix,
         "native_exports": exports,
+        "clean_accounts": installations,
         "upgrades": continuity,
         "untested_platforms": [name for name in SYSTEMS if name not in seen],
         "blockers": blockers,

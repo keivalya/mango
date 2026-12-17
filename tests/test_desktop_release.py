@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools import build_desktop, desktop_installers, desktop_release
+from tools import build_desktop, desktop_installers, desktop_qualification, desktop_release
 
 
 def make_bundle(folder: Path, *, name: str = "Mango.app", version: str = "0.3.0", extra: dict | None = None):
@@ -71,6 +71,19 @@ def make_native(report):
         "installer_sha256": (report["installer"] or {}).get("sha256"),
         "verified_exports": {"v001.zip": parity["archive_sha256"], "v001.html": parity["offline_sha256"],
                              "assembly.step": parity["step_sha256"]},
+    }
+
+
+def make_account(report):
+    system = report["host"]["system"]
+    return {
+        "format_version": 1, "outcome": "pass", "system": system, "machine": report["host"]["machine"],
+        "version": report["version"], "scope": "os-account", "registration": desktop_installers.ACCOUNT_METHODS[system],
+        "steps": ["absent", "installed", "launcher_exports", "removed"],
+        "lifecycle_sha256": desktop_qualification.lifecycle_digest(report),
+        "bundle_sha256": report["bundle"]["manifest_sha256"], "candidate": report["project_parity"]["candidate"],
+        "verified_exports": make_native(report)["verified_exports"],
+        "project_sha256": "5" * 64, "after_removal_sha256": "5" * 64,
     }
 
 

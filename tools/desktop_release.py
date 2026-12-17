@@ -106,7 +106,6 @@ def _remove_path(path: Path) -> None:
 
 def verify_bundle(bundle: Path, manifest: dict) -> list[str]:
     """Verify every file inside a desktop bundle against its release manifest."""
-    problems = []
     if not isinstance(manifest, dict) or manifest.get("format_version") != build_desktop.MANIFEST_FORMAT:
         return ["unsupported desktop release manifest format"]
     expected = manifest.get("bundle")
@@ -116,6 +115,11 @@ def verify_bundle(bundle: Path, manifest: dict) -> list[str]:
         actual = build_desktop.bundle_inventory(bundle)
     except (OSError, ValueError) as exc:
         return [str(exc)]
+    return inventory_problems(actual, expected)
+
+
+def inventory_problems(actual, expected):
+    problems = []
     if actual["forbidden"]:
         problems.append(f"forbidden files in bundle: {', '.join(actual['forbidden'][:5])}")
     recorded = expected["file_hashes"]
@@ -868,6 +872,7 @@ def main(argv=None) -> int:
     check = sub.add_parser("qualify", help="audit one or more platform desktop release reports")
     check.add_argument("reports", type=Path, nargs="+")
     check.add_argument("--native", type=Path, action="append", default=[], help="native exports report, once per OS")
+    check.add_argument("--account", type=Path, action="append", default=[], help="clean-account report, once per OS")
     check.add_argument("--wheel", type=Path)
     check.add_argument("--upgrade", type=Path, action="append", default=[], help="cross-version report, once per OS")
     check.add_argument("--previous-wheel", type=Path, help="original wheel for the previously shipped desktop")
@@ -896,11 +901,12 @@ def main(argv=None) -> int:
         wheel_hash = smoke.sha256(args.wheel) if args.wheel else None
         loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
         native = [json.loads(p.read_text(encoding="utf-8")) for p in args.native]
+        accounts = [json.loads(p.read_text(encoding="utf-8")) for p in args.account]
         upgrades = [json.loads(p.read_text(encoding="utf-8")) for p in args.upgrade]
         previous_hash = smoke.sha256(args.previous_wheel) if args.previous_wheel else None
     except (ValueError, OSError) as exc:
         parser.exit(1, f"Could not read qualification evidence. {exc}\n")
-    result = qualify_desktop(loaded, native_reports=native, wheel_sha256=wheel_hash,
+    result = qualify_desktop(loaded, native_reports=native, account_reports=accounts, wheel_sha256=wheel_hash,
                              upgrade_reports=upgrades, previous_wheel_sha256=previous_hash,
                              first_release=args.first_release,
                              require_signed=args.require_signed, policy=policy)

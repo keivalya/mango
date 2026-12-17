@@ -76,6 +76,14 @@ def approved_files(bundle, project, env, system):
         return read_approved_files(request, project, request("jobs/session")["token"])
 
 
+def project_digest(project):
+    hashes = build_desktop.bundle_inventory(project)["file_hashes"]
+    # Opening a project refreshes the process id. Keep the lock's presence in the inventory.
+    if ".mango/lock" in hashes:
+        hashes[".mango/lock"] = "pid"
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+
 def copy_fixture(lifecycle, manifest, project):
     report = json.loads((lifecycle / "desktop-release-report.json").read_text(encoding="utf-8"))
     if (report["format_version"] != release.REPORT_FORMAT

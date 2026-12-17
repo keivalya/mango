@@ -16,6 +16,9 @@ else:
     import desktop_signing
 
 
+ACCOUNT_METHODS = {"Darwin": "applications", "Linux": "dpkg", "Windows": "per-user-nsis"}
+
+
 def platform_spec(system=None):
     target = system or platform.system()
     specs = {

@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from test_desktop_release import make_bundle, make_native, make_report
+from test_desktop_release import make_account, make_bundle, make_native, make_report
 from test_desktop_signing import POLICY, WHEEL, signed_reports
 from tools import desktop_installers, desktop_qualification as audit, desktop_release as release
 from tools import desktop_upgrade as upgrade, smoke
@@ -174,6 +174,7 @@ class UpgradeQualificationTests(unittest.TestCase):
 
     def qualify(self, **overrides):
         options = dict(policy=POLICY, wheel_sha256=WHEEL, native_reports=list(map(make_native, self.reports)),
+                       account_reports=list(map(make_account, self.reports)),
                        upgrade_reports=self.upgrades, previous_wheel_sha256=PREVIOUS_WHEEL)
         return release.qualify_desktop(self.reports, **{**options, **overrides})
 
