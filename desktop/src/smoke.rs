@@ -4,10 +4,16 @@ mod displays;
 use super::{open, AppHandle, Host, Manager, Mode, Selection, WebviewWindow};
 use std::{
     net::TcpStream,
+    path::PathBuf,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
+
+pub struct Recovery {
+    pub folder: PathBuf,
+    pub copy: bool,
+}
 
 fn evaluate(window: &WebviewWindow, script: &str) -> Result<String, &'static str> {
     let (send, receive) = mpsc::channel();
@@ -39,7 +45,7 @@ fn wait_for(
 
 fn run(app: &AppHandle) -> Result<(), &'static str> {
     let window = app.get_webview_window("main").ok_or("Missing window")?;
-    let projects = std::env::args_os().skip(1);
+    let mut projects = std::env::args_os().skip(1);
     if projects.len() == 0 {
         return Err("Pass a project folder or plan.json");
     }
@@ -52,7 +58,10 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
     let mut previous = None;
     let mut mode = Mode::Review;
     let mut display_check = None;
-    for path in projects {
+    if crate::reveal::enabled(app) {
+        return Err("Launcher can reveal an unopened project");
+    }
+    while let Some(path) = projects.next() {
         if path == "--displays" || path == "--resize" {
             // Display evidence must never use the debug host's checkout fallback.
             let python = super::runtime(app).map_err(|_| "Missing display runtime")?;
@@ -72,7 +81,20 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
             mode = Mode::Create;
             continue;
         }
-        let resume = path == "--continue";
+        let recover = path == "--recover" || path == "--recover-copy";
+        if recover {
+            let folder = projects.next().ok_or("Pass the relocated folder")?.into();
+            app.manage(Recovery {
+                folder,
+                copy: path == "--recover-copy",
+            });
+            wait_for(
+                &window,
+                "document.querySelector('#continue')?.textContent.startsWith('Find ')",
+                "Missing recovery link",
+            )?;
+        }
+        let resume = path == "--continue" || recover;
         if resume {
             wait_for(
                 &window,
@@ -110,6 +132,31 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
             }
         }
         previous = Some(port);
+        if crate::reveal::enabled(app) != (mode != Mode::Create) {
+            return Err("Incorrect folder reveal state");
+        }
+        if recover {
+            let request = app.state::<Recovery>();
+            let target = dunce::canonicalize(&request.folder).map_err(|_| "Missing target")?;
+            if app
+                .state::<Host>()
+                .active
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|s| s.project != target)
+            {
+                return Err("Opened a different project");
+            }
+            if request.copy {
+                wait_for(
+                    &window,
+                    "!!document.querySelector('textarea')?.value",
+                    "Missing copied draft",
+                )?;
+            }
+            println!("Verified moved project");
+        }
         if mode == Mode::Create {
             wait_for(
                 &window,

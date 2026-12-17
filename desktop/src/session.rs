@@ -3,7 +3,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -23,6 +23,7 @@ pub enum Failure {
     Unsupported,
     Exists,
     Busy,
+    Draft,
     Service,
 }
 
@@ -49,9 +50,16 @@ pub struct Session {
     pub root: Url,
     pub project: PathBuf,
     pub mode: Mode,
+    pub directory: Option<Arc<same_file::Handle>>,
 }
 
 impl Session {
+    pub fn bind_directory(&mut self) {
+        self.directory = same_file::Handle::from_path(&self.project)
+            .ok()
+            .map(Arc::new);
+    }
+
     pub fn editable(&self) -> bool {
         matches!(self.mode, Mode::Edit | Mode::Create)
     }
@@ -65,6 +73,7 @@ fn endpoint(line: &str) -> Result<Url, Failure> {
         "unsupported" => return Err(Failure::Unsupported),
         "exists" => return Err(Failure::Exists),
         "busy" => return Err(Failure::Busy),
+        "draft" => return Err(Failure::Draft),
         _ => {}
     }
     let url = Url::parse(raw).map_err(|_| Failure::Service)?;
@@ -184,13 +193,20 @@ impl Session {
         python: &Path,
         project: &Path,
         mode: Mode,
+        draft: Option<&DraftCopy>,
     ) -> Result<(Self, BufReader<ChildStdout>), Failure> {
         let path = project.to_str().ok_or(Failure::Project)?;
         let request = match mode {
             Mode::Create => {
                 serde_json::to_vec(&serde_json::json!({"mode": "create", "project": path}))
             }
-            Mode::Edit => serde_json::to_vec(&serde_json::json!({"mode": "edit", "project": path})),
+            Mode::Edit => {
+                let mut request = serde_json::json!({"mode": "edit", "project": path});
+                if let Some(copy) = draft {
+                    request["copy_draft"] = serde_json::json!(copy);
+                }
+                serde_json::to_vec(&request)
+            }
             Mode::Review => serde_json::to_vec(path),
         }
         .map_err(|_| Failure::Project)?;
@@ -236,16 +252,39 @@ impl Session {
             .recv_timeout(Duration::from_secs(15))
             .map_err(|_| Failure::Service)?;
         process.0.stdin = Some(input);
-        Ok((
-            Session {
-                _process: process,
-                root: root?,
-                project: project.to_owned(),
-                mode,
-            },
-            output,
-        ))
+        let mut session = Session {
+            _process: process,
+            root: root?,
+            project: project_folder(project, mode).ok_or(Failure::Project)?,
+            mode,
+            directory: None,
+        };
+        if mode != Mode::Create {
+            session.bind_directory();
+        }
+        Ok((session, output))
     }
+}
+
+#[derive(serde::Serialize)]
+pub struct DraftCopy {
+    pub slot: String,
+    pub digest: String,
+}
+
+// Use the service's project root even if the user chose a plan or state file.
+// New designs don't own their destination until the service confirms admission.
+pub fn project_folder(path: &Path, mode: Mode) -> Option<PathBuf> {
+    let folder = if mode == Mode::Create {
+        dunce::canonicalize(path.parent()?)
+            .ok()?
+            .join(path.file_name()?)
+    } else {
+        let root = if path.is_file() { path.parent()? } else { path };
+        dunce::canonicalize(root).ok()?
+    };
+    folder.file_name()?;
+    Some(folder)
 }
 
 #[cfg(test)]
@@ -260,6 +299,7 @@ mod tests {
         assert_eq!(endpoint("unavailable\n"), Err(Failure::Project));
         assert_eq!(endpoint("unsupported\n"), Err(Failure::Unsupported));
         assert_eq!(endpoint("exists\n"), Err(Failure::Exists));
+        assert_eq!(endpoint("draft\n"), Err(Failure::Draft));
         assert_eq!(endpoint("busy\n"), Err(Failure::Busy));
         for invalid in [
             ROOT.replace("127.0.0.1", "localhost"),

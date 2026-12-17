@@ -1,5 +1,6 @@
 """Exercise the isolated desktop child over its actual pipes and loopback socket."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from mango import workflow
@@ -22,11 +24,12 @@ class DesktopTests(unittest.TestCase):
         self.project = self.root / "Mángo project"
         self.candidate = make_run(self.project, "001")
 
-    def start(self, selection):
+    def start(self, selection, *, home=None):
         child = subprocess.Popen(
             [sys.executable, "-IB", "-m", "mango.desktop"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             cwd=self.root,
+            env=None if home is None else {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "PATH": os.defpath},
         )
         self.addCleanup(self.cleanup_child, child)
         child.stdin.write(json.dumps(selection, default=str).encode() + b"\n")
@@ -131,6 +134,55 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(replacement.wait(timeout=5), 0)
         self.assertEqual(marker.read_bytes(), saved)
         self.assertFalse((project / "runs").exists())
+
+    def test_moved_editor_copies_only_the_confirmed_draft_after_project_validation(self):
+        home = self.root.resolve()
+        with patch.object(workflow.providers, "installed", return_value=["codex"]):
+            project = workflow.begin(BRIEF, "codex", destination=home / "Desk")
+        uploads = home / ".mango/desktop/drafts"
+
+        def draft_path(folder):
+            return uploads / hashlib.sha256(os.fsencode(folder)).hexdigest()[:32] / "request.txt"
+
+        original = draft_path(project)
+        original.parent.mkdir(parents=True)
+        draft = "Keep the wheels.\nNarrow it to 75 mm.  "
+        original.write_bytes(draft.encode())
+        moved = project.rename(home / "Éclair & Rover")
+        saved = (moved / ".mango.json").read_bytes()
+        target = draft_path(moved)
+        token = {"slot": original.parent.name, "digest": hashlib.sha256(draft.encode()).hexdigest()}
+        request = {"mode": "edit", "project": str(moved), "copy_draft": token}
+
+        def refused(selection, response=b"draft\n"):
+            child = self.start(selection, home=home)
+            self.assertEqual(child.wait(timeout=6), 1)
+            self.assertEqual(child.stdout.read(), response)
+            self.assertEqual(child.stderr.read(), b"")
+
+        with workflow.locks.hold(moved):
+            refused(request, b"busy\n")
+        with workflow.locks.hold(original.parent):
+            refused(request)
+        refused({**request, "copy_draft": {**token, "slot": "../../untrusted"}})
+        refused({**request, "copy_draft": {**token, "digest": "0" * 64}})
+        self.assertFalse(target.exists())
+
+        child = self.start(request, home=home)
+        url = urlsplit(child.stdout.readline().decode().strip())
+        status, raw, _ = self.request(url, "jobs/session")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["draft"], draft)
+        self.assertNotIn(token["digest"], raw.decode())
+        child.stdin.close()
+        self.assertEqual(child.wait(timeout=5), 0)
+        target.write_bytes(b"Another window saved this")
+        refused(request)
+        self.assertEqual(target.read_bytes(), b"Another window saved this")
+        self.assertEqual(original.read_bytes(), draft.encode())
+        self.assertEqual((moved / ".mango.json").read_bytes(), saved)
+        self.assertFalse((moved / "runs").exists())
+        self.assertFalse(project.exists())
 
     @unittest.skipUnless(os.name == "posix", "Fixture CLI uses a POSIX shebang")
     def test_edit_child_discovers_changed_path_and_never_leaks_env_sentinels(self):

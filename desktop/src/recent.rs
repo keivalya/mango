@@ -3,12 +3,17 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use crate::{home, open, session::Mode, Host, Selection};
+use crate::{
+    home, open,
+    session::{DraftCopy, Failure, Mode},
+    Host, Selection,
+};
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use store::{Project, Store};
+pub use store::Project;
+use store::Store;
 use tauri::{
     menu::{MenuItem, PredefinedMenuItem, Submenu},
     AppHandle, Manager, Url, WebviewWindow, Wry,
@@ -19,6 +24,7 @@ struct Item {
     id: String,
     project: Project,
     name: String,
+    missing: bool,
 }
 
 struct History {
@@ -28,7 +34,7 @@ struct History {
     creating: Mutex<Option<(Url, Project)>>,
 }
 
-fn name(path: &Path) -> String {
+pub fn name(path: &Path) -> String {
     path.file_name()
         .unwrap_or_default()
         .to_string_lossy()
@@ -45,7 +51,7 @@ fn name(path: &Path) -> String {
 
 fn entries(projects: Vec<Project>) -> Vec<Item> {
     let names: Vec<_> = projects.iter().map(|p| name(&p.folder)).collect();
-    projects
+    let mut items: Vec<_> = projects
         .into_iter()
         .enumerate()
         .map(|(i, project)| {
@@ -58,11 +64,15 @@ fn entries(projects: Vec<Project>) -> Vec<Item> {
             }
             Item {
                 id: format!("recent-{}", Uuid::new_v4()),
+                missing: project.needs_picker(),
                 project,
                 name: label,
             }
         })
-        .collect()
+        .collect();
+    // Offer a usable project first. If every volume is offline, offer to find one.
+    items.sort_by_key(|item| item.missing);
+    items
 }
 
 impl History {
@@ -77,7 +87,12 @@ impl History {
                 Mode::Edit => "Edit",
                 Mode::Review => "Review",
             };
-            let title = format!("{} — {mode}", item.name.replace('&', "&&"));
+            let name = item.name.replace('&', "&&");
+            let title = if item.missing {
+                format!("Find {name}… — {mode}")
+            } else {
+                format!("{name} — {mode}")
+            };
             self.menu.append(&MenuItem::with_id(
                 app,
                 &item.id,
@@ -89,7 +104,7 @@ impl History {
         if !items.is_empty() {
             self.menu.append(&PredefinedMenuItem::separator(app)?)?;
         }
-        // Missing projects are hidden, but their saved paths can still be cleared.
+        // Hidden drafts and malformed history can still be cleared.
         let can_clear = !items.is_empty() || self.store.has_history();
         self.menu.append(&MenuItem::with_id(
             app,
@@ -130,19 +145,21 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     Ok(menu)
 }
 
-pub fn opened(app: &AppHandle, path: &Path, mode: Mode, root: Url) {
+pub fn opened(app: &AppHandle, path: &Path, mode: Mode, root: Url, previous: Option<&Project>) {
     let Some(history) = app.try_state::<History>() else {
         return;
     };
     history.finish_creation();
-    let Some(project) = Project::opened(path, mode) else {
-        return;
+    // Session startup already resolved the picker selection to its project root.
+    let project = Project {
+        folder: path.to_owned(),
+        mode,
     };
     // The blank composer owns no folder. Check for saved work when it closes.
     if mode == Mode::Create {
         *history.creating.lock().unwrap() = Some((root, project));
         let _ = history.update(app, history.store.list());
-    } else if let Ok(projects) = history.store.remember(project) {
+    } else if let Ok(projects) = history.store.record(project, previous) {
         let _ = history.update(app, projects);
     }
 }
@@ -185,12 +202,18 @@ pub fn launcher(window: &WebviewWindow) {
         .unwrap()
         .first()
         .map(|item| {
-            let verb = if item.project.mode == Mode::Review {
+            let verb = if item.missing {
+                "Find"
+            } else if item.project.mode == Mode::Review {
                 "Review"
             } else {
                 "Continue"
             };
-            (format!("{verb} {}", item.name), format!("/{}", item.id))
+            let suffix = if item.missing { "…" } else { "" };
+            (
+                format!("{verb} {}{suffix}", item.name),
+                format!("/{}", item.id),
+            )
         })
         .unwrap_or_default();
     // Recheck the origin in the document in case a navigation won the race.
@@ -246,10 +269,15 @@ pub fn select(app: &AppHandle, id: &str) {
             .map(|item| item.project.clone());
         let Some(project) = project else { return };
         if history.store.list().contains(&project) {
-            open(app, Selection::Path(project.folder, project.mode));
+            let selection = if project.needs_picker() {
+                Selection::Locate(project)
+            } else {
+                Selection::Path(project.folder, project.mode)
+            };
+            open(app, selection);
             return;
         }
-        Some("This project is no longer available here. Choose its folder to reopen it.")
+        Some("This item is no longer available in Open Recent.")
     };
     let _ = history.update(app, history.store.list());
     if let Some(window) = app.get_webview_window("main") {
@@ -264,4 +292,24 @@ pub fn select(app: &AppHandle, id: &str) {
                 .show();
         }
     }
+}
+
+pub fn replacement(
+    app: &AppHandle,
+    previous: &Project,
+    path: &Path,
+) -> Result<(Project, Option<DraftCopy>), Failure> {
+    let history = app.try_state::<History>().ok_or(Failure::Project)?;
+    if previous.mode == Mode::Create
+        || !history.store.list().contains(previous)
+        || !path.is_dir()
+        || path.is_symlink()
+    {
+        return Err(Failure::Project);
+    }
+    let target = Project::opened(path, previous.mode)
+        .filter(|p| !p.needs_picker())
+        .ok_or(Failure::Project)?;
+    let draft = history.store.draft_copy(previous, &target.folder);
+    Ok((target, draft))
 }

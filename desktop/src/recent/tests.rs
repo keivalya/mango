@@ -56,7 +56,10 @@ fn history_is_bounded_and_the_latest_mode_wins_across_restarts() {
         assert_eq!(reopened[1], saved[0]);
     }
     fs::remove_dir(folder.join("runs")).unwrap();
-    assert_eq!(store.list()[0], saved[0]);
+    let menu = entries(store.list());
+    assert_eq!(menu[0].project, saved[0]);
+    assert!(menu[5].missing);
+    assert_eq!(menu[5].project.folder, *folder);
 }
 
 #[test]
@@ -185,7 +188,7 @@ fn private_history_does_not_follow_redirected_projects_or_profile_links() {
     );
     fs::rename(&first.folder, profile.0.join("Moved")).unwrap();
     symlink(&other.folder, first.folder).unwrap();
-    assert!(store.list().is_empty());
+    assert!(store.list()[0].needs_picker());
     let target = profile.0.join("target");
     fs::rename(profile.file(), &target).unwrap();
     symlink(&target, profile.file()).unwrap();
@@ -194,4 +197,67 @@ fn private_history_does_not_follow_redirected_projects_or_profile_links() {
     symlink(profile.0.join(".mango"), second.0.join(".mango")).unwrap();
     assert!(Store::new(&second.0).remember(other).is_err());
     assert!(target.is_file());
+}
+
+#[test]
+fn a_move_keeps_the_original_mode_and_only_replaces_the_selected_shortcut() {
+    let profile = Profile::new();
+    let store = Store::new(&profile.0);
+    for mode in [Mode::Review, Mode::Edit] {
+        store.clear().unwrap();
+        let mut original = profile.project("Desk/Scout");
+        original.mode = mode;
+        store.remember(original.clone()).unwrap();
+        let renamed = profile.0.join(format!("Rovér {mode:?}"));
+        fs::rename(&original.folder, &renamed).unwrap();
+        let other = profile.project("Lab/Scout");
+        store.remember(other.clone()).unwrap();
+        let saved = Store::new(&profile.0).list();
+        assert_eq!(saved, vec![other.clone(), original.clone()]);
+        assert!(saved[1].needs_picker());
+        let invalid = Project {
+            folder: profile.0.join("Missing"),
+            mode,
+        };
+        assert_eq!(store.record(invalid, Some(&original)).unwrap(), saved);
+        let target = Project::opened(&renamed, mode).unwrap();
+        let wrong_mode = if mode == Mode::Edit {
+            Mode::Review
+        } else {
+            Mode::Edit
+        };
+        let wrong = Project::opened(&renamed, wrong_mode).unwrap();
+        assert_eq!(store.record(wrong, Some(&original)).unwrap(), saved);
+        store.record(target.clone(), Some(&original)).unwrap();
+        assert_eq!(store.list(), vec![target.clone(), other]);
+        store.clear().unwrap();
+        assert!(store.record(target, Some(&original)).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn copy_offer_is_only_for_a_missing_editor_and_an_empty_destination() {
+    let profile = Profile::new();
+    let store = Store::new(&profile.0);
+    let mut source = profile.project("Desk/Scout");
+    let destination = profile.project("Lab/Scout");
+    let draft = profile.draft(&source);
+    fs::create_dir_all(draft.parent().unwrap()).unwrap();
+    fs::write(&draft, "abc").unwrap();
+    fs::rename(&source.folder, profile.0.join("Old")).unwrap();
+    assert!(store.draft_copy(&source, &destination.folder).is_none());
+    source.mode = Mode::Create;
+    assert!(store.draft_copy(&source, &destination.folder).is_none());
+    source.mode = Mode::Edit;
+    let copy = store.draft_copy(&source, &destination.folder).unwrap();
+    assert_eq!(
+        copy.digest,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let existing = profile.draft(&destination);
+    fs::create_dir_all(existing.parent().unwrap()).unwrap();
+    fs::write(&existing, "keep me").unwrap();
+    assert!(store.draft_copy(&source, &destination.folder).is_none());
+    assert_eq!(fs::read_to_string(draft).unwrap(), "abc");
+    assert_eq!(fs::read_to_string(existing).unwrap(), "keep me");
 }

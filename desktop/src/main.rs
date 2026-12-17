@@ -2,10 +2,13 @@
 
 mod exports;
 mod recent;
+mod reveal;
+mod selection;
 mod session;
 #[cfg(all(feature = "smoke", debug_assertions))]
 mod smoke;
 
+use selection::{Choice, Selection};
 use session::{Failure, Mode, Session};
 use std::{
     io::Read,
@@ -27,14 +30,6 @@ struct Host {
     active: Mutex<Option<Session>>,
     opening: AtomicBool,
     exports: Mutex<exports::Pending>,
-}
-
-enum Selection {
-    Folder,
-    File,
-    Edit,
-    Create,
-    Path(PathBuf, Mode),
 }
 
 fn home() -> Url {
@@ -84,6 +79,9 @@ fn message(window: &WebviewWindow, reason: Failure) {
         }
         Failure::Exists => "That folder already exists. Choose a new folder name.",
         Failure::Busy => "This project is being updated. Wait for it to finish, then try again.",
+        Failure::Draft => {
+            "Couldn’t copy the draft. No text was replaced. Try again or open without copying."
+        }
         Failure::Service => "Studio stopped. Reopen the project to continue from its last save.",
     };
     rfd::MessageDialog::new()
@@ -93,7 +91,11 @@ fn message(window: &WebviewWindow, reason: Failure) {
         .show();
 }
 
-fn install(window: &WebviewWindow, next: Session) -> Result<(), Failure> {
+fn install(
+    window: &WebviewWindow,
+    next: Session,
+    previous_location: Option<&recent::Project>,
+) -> Result<(), Failure> {
     let host = window.state::<Host>();
     let root = next.root.clone();
     let project = next.project.clone();
@@ -105,7 +107,8 @@ fn install(window: &WebviewWindow, next: Session) -> Result<(), Failure> {
         return Err(Failure::Service);
     }
     drop(previous);
-    recent::opened(window.app_handle(), &project, mode, root);
+    reveal::refresh(window.app_handle());
+    recent::opened(window.app_handle(), &project, mode, root, previous_location);
     Ok(())
 }
 
@@ -119,6 +122,7 @@ fn lost(app: &AppHandle, root: Url) {
     let closed = active.take();
     drop(active);
     drop(closed);
+    reveal::refresh(app);
     recent::closed(app, true);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_title("Mango");
@@ -136,40 +140,13 @@ fn open(app: &AppHandle, selection: Selection) {
         let Some(window) = app.get_webview_window("main") else {
             return;
         };
-        let mode = match &selection {
-            Selection::Create => Mode::Create,
-            Selection::Edit => Mode::Edit,
-            Selection::Folder | Selection::File => Mode::Review,
-            Selection::Path(_, mode) => *mode,
-        };
-        let path = match selection {
-            Selection::Path(path, _) => std::path::absolute(&path).ok(),
-            Selection::Create => rfd::AsyncFileDialog::new()
-                .set_parent(&window)
-                .set_title("Choose where to create the new Mango project")
-                .set_file_name("new-robot")
-                .save_file()
-                .await
-                .map(|f| f.path().to_owned()),
-            Selection::Folder | Selection::Edit => rfd::AsyncFileDialog::new()
-                .set_parent(&window)
-                .set_title(if mode == Mode::Edit {
-                    "Edit a Mango project"
-                } else {
-                    "Open a Mango project folder"
-                })
-                .pick_folder()
-                .await
-                .map(|f| f.path().to_owned()),
-            Selection::File => rfd::AsyncFileDialog::new()
-                .set_parent(&window)
-                .set_title("Choose the project's plan.json")
-                .add_filter("Project", &["json"])
-                .pick_file()
-                .await
-                .map(|f| f.path().to_owned()),
-        };
-        let Some(path) = path else {
+        let Some(Choice {
+            path,
+            mode,
+            previous_location,
+            draft,
+        }) = selection.choose(&window).await
+        else {
             app.state::<Host>().opening.store(false, Ordering::Release);
             return;
         };
@@ -179,15 +156,16 @@ fn open(app: &AppHandle, selection: Selection) {
             "Opening project…"
         });
         let python = runtime(&app);
-        let started =
-            tauri::async_runtime::spawn_blocking(move || Session::open(&python?, &path, mode))
-                .await
-                .unwrap_or(Err(Failure::Service));
+        let started = tauri::async_runtime::spawn_blocking(move || {
+            Session::open(&python?, &path, mode, draft.as_ref())
+        })
+        .await
+        .unwrap_or(Err(Failure::Service));
         let _ = app.run_on_main_thread(move || {
             let host = window.state::<Host>();
             let opened = started.and_then(|(session, mut output)| {
                 let root = session.root.clone();
-                install(&window, session)?;
+                install(&window, session, previous_location.as_ref())?;
                 let app = window.app_handle().clone();
                 // Only a new design can acknowledge creation before EOF.
                 thread::spawn(move || {
@@ -195,6 +173,7 @@ fn open(app: &AppHandle, selection: Selection) {
                     if output.read_exact(&mut byte).is_ok() && mode == Mode::Create && byte == *b"+"
                     {
                         recent::created(&app, &root);
+                        reveal::created(&app, &root);
                         let _ = output.read(&mut byte);
                     }
                     let handle = app.clone();
@@ -265,8 +244,11 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         Some("CmdOrCtrl+E"),
     )?;
     let recent = recent::menu(app)?;
+    let show = reveal::menu(app)?;
     let projects = SubmenuBuilder::new(app, "File")
         .items(&[&create, &folder, &file, &manage, &recent])
+        .separator()
+        .item(&show)
         .separator()
         .close_window();
     #[cfg(not(target_os = "macos"))]
@@ -320,6 +302,7 @@ fn main() {
             "new-project" => open(app, Selection::Create),
             "folder" => open(app, Selection::Folder),
             "file" => open(app, Selection::File),
+            "show-folder" => reveal::show(app),
             id if id == "clear-recent" || id.starts_with("recent-") => recent::select(app, id),
             "edit-project" => {
                 let host = app.state::<Host>();

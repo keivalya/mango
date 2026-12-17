@@ -1,8 +1,9 @@
 //! A small per-login history. Never store prompts, session addresses or project contents.
-use crate::session::Mode;
+use crate::session::{project_folder, DraftCopy, Mode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    fmt::Write as _,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -28,29 +29,25 @@ fn local_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-fn destination(path: &Path) -> Option<PathBuf> {
-    Some(
-        dunce::canonicalize(path.parent()?)
-            .ok()?
-            .join(path.file_name()?),
-    )
-}
-
 impl Project {
     pub fn opened(path: &Path, mode: Mode) -> Option<Self> {
-        // The service accepts either a folder or its plan/state file.
-        let root = if mode != Mode::Create && path.is_file() {
-            path.parent()?
-        } else {
-            path
-        };
-        let folder = if mode == Mode::Create {
-            destination(root)?
-        } else {
-            dunce::canonicalize(root).ok()?
-        };
-        folder.file_name()?;
+        let folder = project_folder(path, mode)?;
         Some(Self { folder, mode })
+    }
+
+    pub fn needs_picker(&self) -> bool {
+        self.mode != Mode::Create && !self.saved()
+    }
+
+    fn listed(&self, directory: &Path) -> bool {
+        // Keep disconnected volumes in history, but never recover a draft as a project.
+        self.folder.is_absolute()
+            && self.folder.file_name().is_some()
+            && !self
+                .folder
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+            && (self.mode != Mode::Create || self.available(directory))
     }
 
     fn available(&self, directory: &Path) -> bool {
@@ -61,9 +58,14 @@ impl Project {
         if self.mode == Mode::Create {
             return folder.try_exists().is_ok_and(|exists| !exists)
                 && !folder.is_symlink()
-                && destination(folder).as_ref() == Some(folder)
+                && project_folder(folder, Mode::Create).as_ref() == Some(folder)
                 && has_draft(directory, folder);
         }
+        self.saved()
+    }
+
+    fn saved(&self) -> bool {
+        let folder = &self.folder;
         // A folder replaced by a link is no longer the project the user chose.
         if dunce::canonicalize(folder).as_ref().ok() != Some(folder) {
             return false;
@@ -71,16 +73,23 @@ impl Project {
         match self.mode {
             Mode::Review => local_dir(&folder.join("runs")),
             Mode::Edit => local_file(&folder.join(".mango.json")),
-            Mode::Create => unreachable!(),
+            Mode::Create => false,
         }
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(text, "{byte:02x}").unwrap();
+    }
+    text
 }
 
 pub(super) fn draft_key(folder: &Path) -> Option<String> {
     // Mirrors DesktopTransport.start's path key.
     let hash = Sha256::digest(folder.to_str()?.as_bytes());
-    let key = u128::from_be_bytes(hash[..16].try_into().unwrap());
-    Some(format!("{key:032x}"))
+    Some(hex(&hash[..16]))
 }
 
 fn has_draft(directory: &Path, folder: &Path) -> bool {
@@ -97,6 +106,16 @@ fn has_draft(directory: &Path, folder: &Path) -> bool {
 
 pub struct Store {
     directory: PathBuf,
+}
+
+struct HistoryLock(fs::File);
+
+impl Drop for HistoryLock {
+    fn drop(&mut self) {
+        // A concurrent fork can briefly retain the descriptor until exec.
+        // Release our lock explicitly instead of waiting for the last close.
+        let _ = self.0.unlock();
+    }
 }
 
 impl Store {
@@ -150,7 +169,7 @@ impl Store {
             if !projects
                 .iter()
                 .any(|old: &Project| old.folder == item.folder)
-                && item.available(&self.directory)
+                && item.listed(&self.directory)
             {
                 projects.push(item);
             }
@@ -159,6 +178,10 @@ impl Store {
     }
 
     pub fn remember(&self, project: Project) -> io::Result<Vec<Project>> {
+        self.record(project, None)
+    }
+
+    pub fn record(&self, project: Project, previous: Option<&Project>) -> io::Result<Vec<Project>> {
         if !project.available(&self.directory) {
             return Ok(self.list());
         }
@@ -167,6 +190,15 @@ impl Store {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut projects = self.list();
+        if let Some(old) = previous {
+            // A different window may have cleared the list while the picker was open.
+            if !projects.contains(old) || old.mode != project.mode || old.mode == Mode::Create {
+                return Ok(projects);
+            }
+            if old.needs_picker() {
+                projects.retain(|p| p != old);
+            }
+        }
         projects.retain(|old| old.folder != project.folder);
         projects.insert(0, project);
         projects.truncate(LIMIT);
@@ -187,6 +219,36 @@ impl Store {
         Ok(projects)
     }
 
+    pub fn draft_copy(&self, source: &Project, target: &Path) -> Option<DraftCopy> {
+        if source.mode != Mode::Edit
+            || !source.needs_picker()
+            || self.prepare(false).is_err()
+            || !has_draft(&self.directory, &source.folder)
+        {
+            return None;
+        }
+        let drafts = self.directory.join("drafts");
+        let destination = drafts.join(draft_key(target)?);
+        let file = destination.join("request.txt");
+        if destination.is_symlink() || file.is_symlink() || file.try_exists().ok()? {
+            return None;
+        }
+        // Bind the choice to the exact text present when the dialog appeared.
+        // The service rechecks both slots under the existing draft locks.
+        let slot = draft_key(&source.folder)?;
+        let mut bytes = Vec::new();
+        fs::File::open(drafts.join(&slot).join("request.txt"))
+            .ok()?
+            .take(12001)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if !(1..=12000).contains(&bytes.len()) {
+            return None;
+        }
+        let digest = hex(&Sha256::digest(&bytes));
+        Some(DraftCopy { slot, digest })
+    }
+
     pub fn clear(&self) -> io::Result<()> {
         let _lock = self.lock()?;
         match fs::remove_file(self.directory.join(FILE)) {
@@ -195,7 +257,7 @@ impl Store {
         }
     }
 
-    fn lock(&self) -> io::Result<fs::File> {
+    fn lock(&self) -> io::Result<HistoryLock> {
         self.prepare(true)?;
         let path = self.directory.join("recent.lock");
         if path.is_symlink() || (path.exists() && !local_file(&path)) {
@@ -203,7 +265,7 @@ impl Store {
         }
         let file = private_file().create(true).truncate(false).open(path)?;
         file.try_lock()?;
-        Ok(file)
+        Ok(HistoryLock(file))
     }
 }
 
