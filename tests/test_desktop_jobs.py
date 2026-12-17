@@ -560,6 +560,8 @@ class DesktopCreateTests(unittest.TestCase):
         dest = self.root / "DesktopCreated"
         self.generate.side_effect = [response(75), response(68)]
         with desktop_jobs.creating(dest) as creator, api(dest, creator) as call:
+            created_events = []
+            creator.on_created = lambda: created_events.append(True)
             self.assertFalse(dest.exists())
             status, created = call("jobs", {"request": "create-1", "prompt": BRIEF})
             self.assertEqual(status, 202)
@@ -573,6 +575,7 @@ class DesktopCreateTests(unittest.TestCase):
             # Follow-up revision, approval and verified ZIP export work in the same session.
             status, revised = call("jobs", {"request": "rev-1", "base": first["candidate"], "prompt": "Make it 68 mm"})
             self.assertEqual(status, 202)
+            self.assertEqual(created_events, [True])
             call(f"jobs/{revised['job']}/events")
             second = call("latest/summary")[1]
             candidate = second["candidate"]
@@ -603,6 +606,9 @@ class DesktopCreateTests(unittest.TestCase):
             api(dest, second) as call_two,
         ):
             self.assertFalse(dest.exists())
+            owners = []
+            first.on_created = lambda: owners.append("win1")
+            second.on_created = lambda: owners.append("win2")
 
             def submit(label, call, prompt):
                 barrier.wait(timeout=5)
@@ -617,6 +623,7 @@ class DesktopCreateTests(unittest.TestCase):
 
             statuses = sorted([results["win1"][0], results["win2"][0]])
             self.assertEqual(statuses, [202, 409])
+            self.assertEqual(owners, ["win1" if results["win1"][0] == 202 else "win2"])
             winner_call, loser_call = (call_one, call_two) if results["win1"][0] == 202 else (call_two, call_one)
             winner_job = (results["win1"][1] if results["win1"][0] == 202 else results["win2"][1])["job"]
             loser_body = results["win2"][1] if results["win1"][0] == 202 else results["win1"][1]

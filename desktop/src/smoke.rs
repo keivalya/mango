@@ -72,12 +72,24 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
             mode = Mode::Create;
             continue;
         }
-        open(app, Selection::Path(path.into(), mode));
+        let resume = path == "--continue";
+        if resume {
+            wait_for(
+                &window,
+                r#"!!document.querySelector('main #continue[href^="/recent-"]:not([hidden])') &&
+                    [...document.querySelectorAll('main a')].filter(a => a.getClientRects().length).length === 4"#,
+                "Missing recent project or unexpected launcher actions",
+            )?;
+            window
+                .eval("document.getElementById('continue').click()")
+                .map_err(|_| "Could not select the recent project")?;
+        } else {
+            open(app, Selection::Path(path.into(), mode));
+        }
         for _ in 0..200 {
-            if !app
-                .state::<Host>()
-                .opening
-                .load(std::sync::atomic::Ordering::Acquire)
+            let host = app.state::<Host>();
+            if !host.opening.load(std::sync::atomic::Ordering::Acquire)
+                && (!resume || host.active.lock().unwrap().is_some())
             {
                 break;
             }
@@ -89,8 +101,9 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
             .lock()
             .unwrap()
             .as_ref()
+            .filter(|s| s.mode == mode)
             .and_then(|s| s.root.port())
-            .ok_or("Missing service")?;
+            .ok_or("Missing service or wrong access mode")?;
         if let Some(old) = previous {
             if TcpStream::connect(("127.0.0.1", old)).is_ok() {
                 return Err("Previous service still running");
@@ -107,7 +120,16 @@ fn run(app: &AppHandle) -> Result<(), &'static str> {
                 ),
                 "Composer unavailable",
             )?;
-            println!("Verified blank desktop composer");
+            if resume {
+                wait_for(
+                    &window,
+                    "!!document.querySelector('#design textarea')?.value",
+                    "Missing saved draft",
+                )?;
+                println!("Verified restored draft");
+            } else {
+                println!("Verified blank desktop composer");
+            }
             continue;
         }
         wait_for(

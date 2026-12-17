@@ -91,6 +91,7 @@ class ProjectDemo(Doodle):
 
 class DesktopTransport(studio_jobs.Transport):
     desktop = True
+    on_created = None
 
     def start(self):
         key = hashlib.sha256(os.fsencode(self.project)).hexdigest()[:32]
@@ -207,7 +208,13 @@ class DesktopTransport(studio_jobs.Transport):
                 and not ({"base", "correct"} & body.keys())
                 and not getattr(self.design, "reserves_folder", False)):
             raise Conflict("Open an existing project to edit it")
-        return super().submit(route, body)
+        result = super().submit(route, body)
+        if route == "jobs" and self.on_created is not None:
+            # Admission succeeded. A retry or later edit must not send another event.
+            notify, self.on_created = self.on_created, None
+            with suppress(OSError):
+                notify()
+        return result
 
     async def shutdown(self):
         self.closed.set()

@@ -9,7 +9,8 @@ use std::{
 };
 use tauri::Url;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Mode {
     Review,
     Edit,
@@ -197,6 +198,9 @@ impl Session {
             return Err(Failure::Project);
         }
         let mut cmd = Command::new(python);
+        if mode == Mode::Create {
+            cmd.env("MANGO_DESKTOP_CREATED_EVENT", "1");
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

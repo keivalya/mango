@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod exports;
+mod recent;
 mod session;
 #[cfg(all(feature = "smoke", debug_assertions))]
 mod smoke;
@@ -95,13 +96,16 @@ fn message(window: &WebviewWindow, reason: Failure) {
 fn install(window: &WebviewWindow, next: Session) -> Result<(), Failure> {
     let host = window.state::<Host>();
     let root = next.root.clone();
+    let project = next.project.clone();
+    let mode = next.mode;
     // Pin navigation before the first request. Never hold the lock across a webview call.
     let previous = host.active.lock().unwrap().replace(next);
-    if window.navigate(root).is_err() {
+    if window.navigate(root.clone()).is_err() {
         *host.active.lock().unwrap() = previous;
         return Err(Failure::Service);
     }
     drop(previous);
+    recent::opened(window.app_handle(), &project, mode, root);
     Ok(())
 }
 
@@ -115,6 +119,7 @@ fn lost(app: &AppHandle, root: Url) {
     let closed = active.take();
     drop(active);
     drop(closed);
+    recent::closed(app, true);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_title("Mango");
         let _ = window.navigate(home());
@@ -184,9 +189,14 @@ fn open(app: &AppHandle, selection: Selection) {
                 let root = session.root.clone();
                 install(&window, session)?;
                 let app = window.app_handle().clone();
-                // A successful child stays silent. EOF signals an exit or a lost pipe.
+                // Only a new design can acknowledge creation before EOF.
                 thread::spawn(move || {
-                    let _ = output.read(&mut [0]);
+                    let mut byte = [0];
+                    if output.read_exact(&mut byte).is_ok() && mode == Mode::Create && byte == *b"+"
+                    {
+                        recent::created(&app, &root);
+                        let _ = output.read(&mut byte);
+                    }
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || lost(&handle, root));
                 });
@@ -214,7 +224,7 @@ fn navigate(app: &AppHandle, target: &Url) -> bool {
     }
     // Only the bundled start screen can request a picker. It cannot supply a path.
     let base = home();
-    if target == &base || target == &base.join("index.html").unwrap() {
+    if recent::is_launcher(target) {
         return true;
     }
     if target == &base.join("new-project").unwrap() {
@@ -225,6 +235,8 @@ fn navigate(app: &AppHandle, target: &Url) -> bool {
         open(app, Selection::File);
     } else if target == &base.join("edit-project").unwrap() {
         open(app, Selection::Edit);
+    } else {
+        recent::navigate(app, target);
     }
     false
 }
@@ -252,8 +264,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         true,
         Some("CmdOrCtrl+E"),
     )?;
+    let recent = recent::menu(app)?;
     let projects = SubmenuBuilder::new(app, "File")
-        .items(&[&create, &folder, &file, &manage])
+        .items(&[&create, &folder, &file, &manage, &recent])
         .separator()
         .close_window();
     #[cfg(not(target_os = "macos"))]
@@ -307,6 +320,7 @@ fn main() {
             "new-project" => open(app, Selection::Create),
             "folder" => open(app, Selection::Folder),
             "file" => open(app, Selection::File),
+            id if id == "clear-recent" || id.starts_with("recent-") => recent::select(app, id),
             "edit-project" => {
                 let host = app.state::<Host>();
                 let selection = match host.active.lock().unwrap().as_ref() {
@@ -329,6 +343,13 @@ fn main() {
                 .incognito(true)
                 .devtools(false)
                 .disable_drag_drop_handler()
+                .on_page_load(|window, page| {
+                    if matches!(page.event(), tauri::webview::PageLoadEvent::Finished)
+                        && recent::is_launcher(page.url())
+                    {
+                        recent::launcher(&window);
+                    }
+                })
                 .on_navigation(move |url| navigate(&handle, url))
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(exports::handle)
@@ -367,6 +388,7 @@ fn main() {
             let host = app.state::<Host>();
             let active = host.active.lock().unwrap().take();
             drop(active);
+            recent::closed(app, false);
             host.exports.lock().unwrap().clear();
         }
     });
